@@ -51,7 +51,8 @@ the domain language and `docs/adr/` for why the architecture is the way it is.
 - The Vite dev server's file watcher can die silently and keep serving stale
   module transforms. If the browser behavior contradicts the source code
   ("impossible" bugs), restart `pnpm dev` before debugging further. The
-  Playwright suite boots its own server, so it always tests current code.
+  Playwright suite always boots its own server on a dedicated port
+  (`playwright.config.ts`), so it tests current code.
 - Cursor sandbox runs can miss the existing Playwright browser cache and fail
   with "Executable doesn't exist" under a sandbox temp path. If e2e tests have
   worked before on this machine, rerun the same `pnpm test:e2e` outside the
