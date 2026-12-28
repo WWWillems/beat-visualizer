@@ -191,6 +191,9 @@ export const SPECTRAL_TERRAIN_PARAMS: ParamDescriptor[] = [
     modulatable: true,
   },
   { key: "reactivity", label: "Reactivity", min: 0, max: 1, step: 0.01, defaultValue: 0.82, modulatable: false },
+  { key: "width", label: "Width", min: 0.5, max: 5, step: 0.01, defaultValue: 2.1, modulatable: true },
+  { key: "elevation", label: "View Height", min: 0, max: 1, step: 0.01, defaultValue: 0.55, modulatable: true },
+  { key: "line", label: "Line Width", min: 0.5, max: 4, step: 0.05, defaultValue: 1.6, modulatable: true },
 ];
 
 export const FLUID_FIELD_PARAMS: ParamDescriptor[] = [
@@ -602,8 +605,32 @@ export const LOOKS: LookDescriptor[] = [
       contrast: 2.45,
       brightness: 0.9,
       reactivity: 0.86,
+      width: 2.1,
+      elevation: 0.55,
+      line: 1.6,
     },
     defaultModulations: PRESETS.spectralTerrain.defaultModulations,
+  },
+  {
+    id: "spectral-terrain-horizon",
+    presetId: "spectralTerrain",
+    label: "Still Horizon",
+    seed: 70532,
+    params: {
+      height: 0.68,
+      depth: 1.5,
+      history: 2.8,
+      contrast: 1.6,
+      brightness: 0.8,
+      reactivity: 0.6,
+      width: 4.2,
+      elevation: 0.18,
+      line: 1.3,
+    },
+    defaultModulations: [
+      { param: "height", source: "bass", amount: 0.08, smoothing: 0.6 },
+      { param: "brightness", source: "rms", amount: 0.16, smoothing: 0.5 },
+    ],
   },
   {
     id: "fluid-ink-bloom",

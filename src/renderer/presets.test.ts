@@ -31,13 +31,13 @@ describe("look library", () => {
       "grainField",
       "nebula",
     ]);
-    expect(LOOKS).toHaveLength(25);
+    expect(LOOKS).toHaveLength(26);
     expect(looksForPreset("particleField")).toHaveLength(2);
     expect(looksForPreset("flowField")).toHaveLength(2);
     expect(looksForPreset("radialBurst")).toHaveLength(4);
     expect(looksForPreset("spectralSwarm")).toHaveLength(1);
     expect(looksForPreset("spectralHalo")).toHaveLength(1);
-    expect(looksForPreset("spectralTerrain")).toHaveLength(1);
+    expect(looksForPreset("spectralTerrain")).toHaveLength(2);
     expect(looksForPreset("fluidField")).toHaveLength(3);
     expect(looksForPreset("halftone")).toHaveLength(2);
     expect(looksForPreset("lattice")).toHaveLength(3);
