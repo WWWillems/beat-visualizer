@@ -5,7 +5,7 @@ the domain language and `docs/adr/` for why the architecture is the way it is.
 
 ## Toolchain
 
-- Node v22.22.0 (`.nvmrc`), pnpm. Vite 8, React 19, TypeScript 6 (strict).
+- Node v22.22.0 (`.nvmrc`), pnpm. Vite 8, React 19, TypeScript 7 (strict).
 - `pnpm dev` — dev server on http://localhost:5173
 - `pnpm test` — Vitest unit tests (DSP, model, store; run in Node)
 - `pnpm test:e2e` — Playwright Chromium smoke tests (import → preview → export)
