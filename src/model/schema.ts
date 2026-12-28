@@ -15,12 +15,16 @@ const SHAPE_UPGRADES: Record<string, ShapeUpgrade> = {
   "halftone-pulse-matrix": { added: { rings: 1 } },
 };
 
-function addShapeParams(track: Track): Track {
+const CLOUD_UPGRADE: Record<string, ShapeUpgrade> = {
+  "particle-soft-cloud": { added: { orbits: 0 } },
+};
+
+function addShapeParams(track: Track, upgrades: Record<string, ShapeUpgrade>): Track {
   if (track.type !== "visual") return track;
   return {
     ...track,
     clips: track.clips.map((clip) => {
-      const upgrade = clip.lookId ? SHAPE_UPGRADES[clip.lookId] : undefined;
+      const upgrade = clip.lookId ? upgrades[clip.lookId] : undefined;
       if (!upgrade) return clip;
       const params = { ...upgrade.added, ...clip.params };
       // A trail the user changed is their choice; keep it.
@@ -53,8 +57,17 @@ const migrations: Record<number, (doc: Record<string, unknown>) => Record<string
   // select a Look's shape. Clips saved without them would change shape.
   4: (doc) => ({
     ...doc,
-    tracks: Array.isArray(doc.tracks) ? doc.tracks.map(addShapeParams) : doc.tracks,
+    tracks: Array.isArray(doc.tracks) ? doc.tracks.map((track: Track) => addShapeParams(track, SHAPE_UPGRADES)) : doc.tracks,
     schemaVersion: 5,
+  }),
+  // Version 6 adds the particle field's "orbits" param, which defaults to a
+  // ringed disc. Soft Cloud clips have to stay a cloud.
+  5: (doc) => ({
+    ...doc,
+    tracks: Array.isArray(doc.tracks)
+      ? doc.tracks.map((track: Track) => addShapeParams(track, CLOUD_UPGRADE))
+      : doc.tracks,
+    schemaVersion: 6,
   }),
 };
 

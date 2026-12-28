@@ -78,6 +78,7 @@ describe("migrateProject", () => {
     expect(migrateClip("radial-spoked-tunnel", { trail: 0.9 })).toEqual({ form: 2, trail: 0 });
     expect(migrateClip("radial-spoked-tunnel", { trail: 0.5 })).toEqual({ form: 2, trail: 0.5 });
     expect(migrateClip("flow-brush-stroke", { size: 2 })).toEqual({ ribbons: 1, bristle: 1, size: 2 });
+    expect(migrateClip("particle-soft-cloud", { size: 2 })).toEqual({ orbits: 0, size: 2 });
     expect(migrateClip("radial-starburst", { trail: 0.68 })).toEqual({ trail: 0.68 });
   });
 });

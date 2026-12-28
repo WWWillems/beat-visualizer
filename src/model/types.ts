@@ -4,7 +4,7 @@
  * versions. Binary media lives in separate asset records keyed by assetId.
  */
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export type AspectRatioId = "16:9" | "9:16" | "1:1" | "4:5";
 
