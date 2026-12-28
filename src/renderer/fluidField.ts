@@ -1,6 +1,6 @@
 import type { FeatureSampler } from "@/model/evaluate";
 import type { VisualClip } from "@/model/types";
-import { FullscreenPreset, NOISE_GLSL } from "@/renderer/fullscreenPreset";
+import { FullscreenPreset, NOISE_GLSL, SEED_GLSL, SPECTRUM_GLSL } from "@/renderer/fullscreenPreset";
 import { flowFamilyGates } from "@/renderer/renderDynamics";
 
 const FRAGMENT_SHADER = /* glsl */ `
@@ -17,11 +17,14 @@ uniform float uBass;
 varying vec2 vUv;
 
 ${NOISE_GLSL}
+${SEED_GLSL}
+${SPECTRUM_GLSL}
 
 void main() {
   float aspect = uResolution.x / max(1.0, uResolution.y);
   vec2 uvc = (vUv - 0.5) * vec2(aspect, 1.0);
-  vec2 p = uvc * uScale;
+  // The seed picks another part of the noise and a slightly different zoom.
+  vec2 p = seeded(uvc * uScale * mix(0.86, 1.16, uSeedTraits.y));
   float t = uPhase;
 
   // Iterated domain warp turns smooth fbm into flowing ink / smoke.
@@ -39,16 +42,22 @@ void main() {
   float field = mix(v, ridge, 0.72);
 
   // Optional horizontal stratification for the liquid-band look.
-  float bands = 0.5 + 0.5 * sin((vUv.y * 6.0 + v * 3.0 + t * 0.2) * 6.28318530718);
+  float bandY = uvc.y + uvc.x * mix(-0.13, 0.13, uSeedTraits.z);
+  float bandCount = mix(5.4, 7.6, uSeedTraits.w);
+  float bands = 0.5 + 0.5 * sin((bandY * bandCount + v * 3.0 + t * 0.2) * 6.28318530718);
   field = mix(field, field * 0.42 + bands * ridge * 0.75, uBands);
 
-  float spec = texture2D(uSpectrum, vec2(vUv.x, 0.5)).r;
+  // Each ink density answers to its own frequency, so the spectrum lights
+  // up along the flow lines rather than in screen-space columns.
+  float spec = smoothSpectrum(uSpectrum, (v - 0.25) * 2.0);
   field += spec * 0.1 * (0.5 + uBass);
 
   // Subject-on-black: the warp field also displaces the mask so the blob
   // silhouette is organic, not a centered circle. With bands up, the mask
   // relaxes into a horizontal strip so the liquid reads as a wave band.
-  vec2 maskP = uvc * vec2(mix(1.0, 0.4, uBands), mix(1.0, 1.5, uBands));
+  vec2 blobP = rotate2d(uvc, uSeedTraits.z * 3.14159265);
+  blobP *= vec2(mix(0.84, 1.0, uSeedTraits.w), mix(1.16, 1.0, uSeedTraits.w));
+  vec2 maskP = mix(blobP, vec2(uvc.x, bandY), uBands) * vec2(mix(1.0, 0.4, uBands), mix(1.0, 1.65, uBands));
   float mask = 1.0 - smoothstep(0.18, 0.62, length(maskP + (q - 0.5) * 0.35));
 
   float lum = pow(clamp(field, 0.0, 1.0), uContrast) * mask;
@@ -60,7 +69,7 @@ void main() {
 `;
 
 export class FluidFieldInstance extends FullscreenPreset {
-  constructor(_seed: number, width: number, height: number) {
+  constructor(seed: number, width: number, height: number) {
     super(
       FRAGMENT_SHADER,
       {
@@ -72,6 +81,7 @@ export class FluidFieldInstance extends FullscreenPreset {
         uBright: { value: 0.85 },
         uBass: { value: 0 },
       },
+      seed,
       width,
       height,
     );

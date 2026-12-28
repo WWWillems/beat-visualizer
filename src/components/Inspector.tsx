@@ -1,4 +1,4 @@
-import { Trash2 } from "lucide-react";
+import { Shuffle, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +35,8 @@ const MODULATION_SOURCES: ModulationSource[] = [
   "onset",
   "section",
 ];
+/** Clip seeds are unsigned 32-bit integers, the range `createRng` accepts. */
+const SEED_RANGE = 2 ** 32;
 const lookThumbnailCache = new Map<string, string>();
 
 function findSelected(project: Project, trackId: string | null, clipId: string | null) {
@@ -215,7 +217,23 @@ function VisualClipSection({ track, clip }: { track: Track; clip: VisualClip }) 
     <div className="space-y-4">
       <LookChooser selectedLookId={clip.lookId} onSelect={applyLook} />
       <Separator />
-      <h3 className="text-xs uppercase tracking-wider text-muted-foreground">{preset.label}</h3>
+      <div className="flex items-center justify-between">
+        <h3 className="text-xs uppercase tracking-wider text-muted-foreground">{preset.label}</h3>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-6 px-2 text-[10px]"
+          title="Keep these settings and draw a different composition"
+          onClick={() =>
+            updateClip((draft) => {
+              draft.seed = Math.floor(Math.random() * SEED_RANGE);
+            })
+          }
+        >
+          <Shuffle className="size-3" aria-hidden />
+          New variation
+        </Button>
+      </div>
       {preset.params.map((param) => (
         <div key={param.key} className="space-y-1.5">
           <div className="flex justify-between text-[10px]">
