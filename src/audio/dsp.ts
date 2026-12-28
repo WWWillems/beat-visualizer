@@ -162,7 +162,7 @@ export function logSpectrogram(
     }
   }
 
-  return normalize(out);
+  return normalizeSpectrogram(out, outputBins);
 }
 
 /** Half-wave-rectified spectral flux per frame. */
@@ -181,18 +181,51 @@ export function spectralFlux(frames: StftFrames): Float32Array {
   return flux;
 }
 
-/** Normalizes an array to 0..1 by its maximum (no-op for silent signals). */
-export function normalize(values: Float32Array): Float32Array {
-  let max = 0;
-  for (let i = 0; i < values.length; i++) {
-    if (values[i] > max) max = values[i];
+/** Level that sits at `LOUD_LEVEL` after `normalizeLoudness`. */
+const LOUD_PERCENTILE = 0.95;
+/** `1 - exp(-CURVE)` = 0.86 is the output level of the loud percentile. */
+const LOUDNESS_CURVE = 2;
+
+/** Value below which `fraction` of the audible (non-silent) samples fall. */
+export function percentile(values: Float32Array, fraction: number): number {
+  const audible = values.filter((value) => value > 1e-6).sort();
+  if (audible.length === 0) return 0;
+  return audible[Math.min(audible.length - 1, Math.floor(audible.length * fraction))];
+}
+
+function compress(value: number, reference: number): number {
+  return 1 - Math.exp((-LOUDNESS_CURVE * value) / reference);
+}
+
+/**
+ * Maps a feature curve to 0..1 relative to its loud passages rather than its
+ * single loudest frame, so one big hit can't flatten the rest of the song.
+ * The curve lifts quiet passages and approaches 1 softly.
+ */
+export function normalizeLoudness(values: Float32Array): Float32Array {
+  const reference = percentile(values, LOUD_PERCENTILE);
+  if (reference <= 0) return values;
+  return values.map((value) => compress(value, reference));
+}
+
+/**
+ * `normalizeLoudness` for a frames x bins spectrogram. Each bin's reference is
+ * partway between its own loudness and the loudest bin's, so treble moves
+ * visibly next to bass while the overall spectral shape survives.
+ */
+export function normalizeSpectrogram(values: Float32Array, bins: number): Float32Array {
+  const frames = Math.floor(values.length / bins);
+  const references = new Float32Array(bins);
+  const column = new Float32Array(frames);
+  for (let bin = 0; bin < bins; bin++) {
+    for (let frame = 0; frame < frames; frame++) column[frame] = values[frame * bins + bin];
+    references[bin] = percentile(column, LOUD_PERCENTILE);
   }
-  if (max <= 0) return values;
-  const out = new Float32Array(values.length);
-  for (let i = 0; i < values.length; i++) {
-    out[i] = values[i] / max;
-  }
-  return out;
+  const loudest = references.reduce((max, value) => Math.max(max, value), 0);
+  if (loudest <= 0) return values;
+  // The floor keeps near-silent bins from being amplified into noise.
+  const scales = references.map((own) => Math.sqrt(Math.max(own, loudest * 0.01) * loudest));
+  return values.map((value, index) => compress(value, scales[index % bins]));
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   estimateTempo,
   fft,
   logSpectrogram,
+  normalizeLoudness,
   pickOnsets,
   spectralFlux,
   stft,
@@ -109,7 +110,7 @@ describe("analyzeAudio", () => {
     expect(analysis.duration).toBeCloseTo(2, 2);
     const max = Math.max(...analysis.mid);
     expect(max).toBeLessThanOrEqual(1);
-    expect(max).toBeGreaterThan(0.99);
+    expect(max).toBeGreaterThan(0.8);
   });
 });
 
@@ -120,7 +121,21 @@ describe("logSpectrogram", () => {
 
     expect(spectrum.length).toBe(frames.frameCount * 64);
     expect(Math.max(...spectrum)).toBeLessThanOrEqual(1);
-    expect(Math.max(...spectrum)).toBeGreaterThan(0.99);
+    expect(Math.max(...spectrum)).toBeGreaterThan(0.8);
+  });
+});
+
+describe("normalizeLoudness", () => {
+  it("keeps the song lively when one frame is far louder than the rest", () => {
+    const values = Float32Array.from({ length: 200 }, (_, i) => 0.5 + 0.5 * Math.sin(i));
+    values[100] = 50;
+    const out = normalizeLoudness(values);
+    expect(Math.max(...out)).toBeLessThanOrEqual(1);
+    expect(out[8]).toBeGreaterThan(0.8);
+  });
+
+  it("leaves silence silent", () => {
+    expect(Array.from(normalizeLoudness(new Float32Array(4)))).toEqual([0, 0, 0, 0]);
   });
 });
 
