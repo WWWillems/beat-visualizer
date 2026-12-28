@@ -9,7 +9,7 @@ uniform vec2 uResolution;
 uniform sampler2D uSpectrum;
 uniform float uScale;
 uniform float uCells;
-uniform float uDrift;
+uniform float uPhase;
 uniform float uContrast;
 uniform float uFalloff;
 uniform float uBright;
@@ -36,15 +36,15 @@ float worley(vec2 p) {
 void main() {
   float aspect = uResolution.x / max(1.0, uResolution.y);
   vec2 p = (vUv - 0.5) * vec2(aspect, 1.0);
-  vec2 sp = p * uScale + uTime * uDrift * vec2(0.1, 0.07);
+  vec2 sp = p * uScale + uPhase * vec2(0.1, 0.07);
 
   // Sharpened cells: pow deepens the gaps between worley knots so the
   // cluster reads as distinct cores instead of soft bokeh blobs.
   float w = pow(1.0 - worley(sp), 1.7);
-  float cloud = fbm(sp * 0.6 + uTime * uDrift * 0.05);
+  float cloud = fbm(sp * 0.6 + uPhase * 0.05);
   // Wispy detail: ridged fine fbm modulates the cells so they read as
   // filamented gas rather than uniform blobs.
-  float wisp = 1.0 - abs(fbm(sp * 1.7 - uTime * uDrift * 0.04) * 2.0 - 1.0);
+  float wisp = 1.0 - abs(fbm(sp * 1.7 - uPhase * 0.04) * 2.0 - 1.0);
   float field = mix(cloud, w * (0.3 + wisp * 1.05), uCells);
 
   float spec = texture2D(uSpectrum, vec2(clamp(length(p), 0.0, 1.0), 0.5)).r;
@@ -74,7 +74,7 @@ export class NebulaInstance extends FullscreenPreset {
       {
         uScale: { value: 3.5 },
         uCells: { value: 0.6 },
-        uDrift: { value: 0.4 },
+        uPhase: { value: 0 },
         uContrast: { value: 2.0 },
         uFalloff: { value: 0.5 },
         uBright: { value: 0.85 },
@@ -95,8 +95,16 @@ export class NebulaInstance extends FullscreenPreset {
     const gates = particleFamilyGates(features, timelineTime, reactivity);
     this.material.uniforms.uScale.value = this.resolve(clip, "scale", timelineTime, features);
     this.material.uniforms.uCells.value = this.resolve(clip, "cells", timelineTime, features);
-    this.material.uniforms.uDrift.value =
-      this.resolve(clip, "drift", timelineTime, features) * (0.6 + gates.motion * 0.7);
+    this.material.uniforms.uPhase.value = this.phase.at(
+      clip,
+      timelineTime,
+      features,
+      ["drift", "reactivity"],
+      (t) => {
+        const motion = particleFamilyGates(features, t, this.resolve(clip, "reactivity", t, features)).motion;
+        return this.resolve(clip, "drift", t, features) * (0.6 + motion * 0.7);
+      },
+    );
     this.material.uniforms.uContrast.value = this.resolve(clip, "contrast", timelineTime, features);
     this.material.uniforms.uFalloff.value = this.resolve(clip, "falloff", timelineTime, features);
     this.material.uniforms.uBright.value =

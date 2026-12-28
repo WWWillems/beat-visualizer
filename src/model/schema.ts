@@ -19,6 +19,11 @@ const migrations: Record<number, (doc: Record<string, unknown>) => Record<string
     ...doc,
     schemaVersion: 4,
   }),
+  // Version 5 adds the "bar" and "section" modulation sources.
+  4: (doc) => ({
+    ...doc,
+    schemaVersion: 5,
+  }),
 };
 
 export class UnsupportedSchemaError extends Error {

@@ -3,6 +3,7 @@ import type { SpectralSampler } from "@/audio/features";
 import type { FeatureSampler } from "@/model/evaluate";
 import { evaluateParam } from "@/model/evaluate";
 import type { VisualClip } from "@/model/types";
+import { PhaseIntegrator } from "@/renderer/phase";
 import { paramDescriptor } from "@/renderer/presets";
 import { DEPTH_FADE_GLSL, configureDepthCamera, particleFamilyGates } from "@/renderer/renderDynamics";
 import { createRng } from "@/renderer/rng";
@@ -10,7 +11,7 @@ import { createRng } from "@/renderer/rng";
 const VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
 uniform float uSpread;
-uniform float uSpeed;
+uniform float uPhase;
 uniform float uSize;
 uniform float uPixelRatio;
 uniform float uDepth;
@@ -25,7 +26,7 @@ ${DEPTH_FADE_GLSL}
 
 void main() {
   float band = aSeed.x;
-  float angle = aSeed.y * 6.28318530718 + uTime * uSpeed * (0.18 + band * 0.8);
+  float angle = aSeed.y * 6.28318530718 + uPhase * (0.18 + band * 0.8);
   float radius = uSpread * (0.16 + pow(aSeed.z, 1.35) * 0.86 + aLevel * 0.42);
   float contour = sin(band * 18.0 + uTime * 0.7 + aSeed.w * 6.28318530718);
 
@@ -70,6 +71,7 @@ function resolveParam(
 }
 
 export class SpectralSwarmInstance {
+  private readonly phase = new PhaseIntegrator();
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly material: THREE.ShaderMaterial;
@@ -94,7 +96,7 @@ export class SpectralSwarmInstance {
       uniforms: {
         uTime: { value: 0 },
         uSpread: { value: 1 },
-        uSpeed: { value: 0.6 },
+        uPhase: { value: 0 },
         uSize: { value: 1.4 },
         uBrightness: { value: 0.8 },
         uEnergy: { value: 1 },
@@ -208,7 +210,16 @@ export class SpectralSwarmInstance {
     configureDepthCamera(this.camera, this.targetA.width / this.targetA.height, clipTime, gates.depth, 0.1);
     this.material.uniforms.uTime.value = clipTime;
     this.material.uniforms.uSpread.value = resolveParam(clip, "spread", timelineTime, features);
-    this.material.uniforms.uSpeed.value = resolveParam(clip, "speed", timelineTime, features) * gates.motion;
+    this.material.uniforms.uPhase.value = this.phase.at(
+      clip,
+      timelineTime,
+      features,
+      ["speed", "reactivity"],
+      (t) => {
+        const motion = particleFamilyGates(features, t, resolveParam(clip, "reactivity", t, features)).motion;
+        return resolveParam(clip, "speed", t, features) * motion;
+      },
+    );
     this.material.uniforms.uSize.value = resolveParam(clip, "size", timelineTime, features);
     this.material.uniforms.uBrightness.value =
       resolveParam(clip, "brightness", timelineTime, features) * gates.brightness;

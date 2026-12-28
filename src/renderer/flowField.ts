@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { FeatureSampler } from "@/model/evaluate";
 import { evaluateParam } from "@/model/evaluate";
 import type { VisualClip } from "@/model/types";
+import { PhaseIntegrator } from "@/renderer/phase";
 import { paramDescriptor } from "@/renderer/presets";
 import { DEPTH_FADE_GLSL, configureDepthCamera, flowFamilyGates } from "@/renderer/renderDynamics";
 import { createRng } from "@/renderer/rng";
@@ -9,7 +10,7 @@ import { createRng } from "@/renderer/rng";
 const VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
 uniform float uSpread;
-uniform float uSpeed;
+uniform float uPhase;
 uniform float uCurl;
 uniform float uLength;
 uniform float uSize;
@@ -32,7 +33,7 @@ void main() {
   float localY = aSeed.y - 0.5;
   float baseY = (strandNorm * 2.0 - 1.0) * uSpread * 0.72 + localY * uSpread * 0.16;
   float phase = strand * 0.73 + aSeed.w * 6.28318530718;
-  float t = uTime * uSpeed + phase;
+  float t = uPhase + phase;
 
   float waveA = sin(baseX * (2.0 + uCurl * 6.0) + t);
   float waveB = sin((baseX + baseY) * (1.5 + uCurl * 5.0) - t * 0.77);
@@ -89,6 +90,7 @@ function resolveParam(
 }
 
 export class FlowFieldInstance {
+  private readonly phase = new PhaseIntegrator();
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly material: THREE.ShaderMaterial;
@@ -113,7 +115,7 @@ export class FlowFieldInstance {
       uniforms: {
         uTime: { value: 0 },
         uSpread: { value: 1 },
-        uSpeed: { value: 0.5 },
+        uPhase: { value: 0 },
         uCurl: { value: 0.5 },
         uLength: { value: 0.5 },
         uSize: { value: 1 },
@@ -215,7 +217,16 @@ export class FlowFieldInstance {
     configureDepthCamera(this.camera, this.targetA.width / this.targetA.height, clipTime, gates.depth, 0.05);
     this.material.uniforms.uTime.value = clipTime;
     this.material.uniforms.uSpread.value = resolveParam(clip, "spread", timelineTime, features);
-    this.material.uniforms.uSpeed.value = resolveParam(clip, "speed", timelineTime, features) * (0.75 + gates.motion * 0.55);
+    this.material.uniforms.uPhase.value = this.phase.at(
+      clip,
+      timelineTime,
+      features,
+      ["speed", "reactivity"],
+      (t) => {
+        const motion = flowFamilyGates(features, t, resolveParam(clip, "reactivity", t, features)).motion;
+        return resolveParam(clip, "speed", t, features) * (0.75 + motion * 0.55);
+      },
+    );
     this.material.uniforms.uCurl.value = resolveParam(clip, "curl", timelineTime, features) * (0.82 + gates.accent * 0.4);
     this.material.uniforms.uLength.value = resolveParam(clip, "length", timelineTime, features) * (0.85 + gates.motion * 0.35);
     this.material.uniforms.uSize.value = resolveParam(clip, "size", timelineTime, features);

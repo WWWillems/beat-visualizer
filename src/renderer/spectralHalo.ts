@@ -3,6 +3,7 @@ import type { SpectralSampler } from "@/audio/features";
 import type { FeatureSampler } from "@/model/evaluate";
 import { evaluateParam } from "@/model/evaluate";
 import type { VisualClip } from "@/model/types";
+import { PhaseIntegrator } from "@/renderer/phase";
 import { paramDescriptor } from "@/renderer/presets";
 import { DEPTH_FADE_GLSL, configureDepthCamera, radialFamilyGates } from "@/renderer/renderDynamics";
 import { createRng } from "@/renderer/rng";
@@ -11,7 +12,7 @@ const VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
 uniform float uRadius;
 uniform float uThickness;
-uniform float uSpin;
+uniform float uPhase;
 uniform float uBurst;
 uniform float uSize;
 uniform float uPixelRatio;
@@ -27,7 +28,7 @@ ${DEPTH_FADE_GLSL}
 
 void main() {
   float band = aSeed.x;
-  float theta = aSeed.y * 6.28318530718 + uTime * uSpin * (0.22 + band);
+  float theta = aSeed.y * 6.28318530718 + uPhase * (0.22 + band);
   float rough = sin(theta * (3.0 + band * 9.0) + aSeed.w * 6.28318530718 + uTime * 0.8);
   float radius = uRadius + (band - 0.5) * uThickness + aLevel * uBurst * 0.55 + rough * uThickness * 0.12;
   vec2 dir = vec2(cos(theta), sin(theta));
@@ -71,6 +72,7 @@ function resolveParam(
 }
 
 export class SpectralHaloInstance {
+  private readonly phase = new PhaseIntegrator();
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly material: THREE.ShaderMaterial;
@@ -96,7 +98,7 @@ export class SpectralHaloInstance {
         uTime: { value: 0 },
         uRadius: { value: 0.8 },
         uThickness: { value: 0.28 },
-        uSpin: { value: 0.35 },
+        uPhase: { value: 0 },
         uBurst: { value: 0.35 },
         uSize: { value: 1.2 },
         uBrightness: { value: 0.8 },
@@ -210,7 +212,16 @@ export class SpectralHaloInstance {
     this.material.uniforms.uTime.value = clipTime;
     this.material.uniforms.uRadius.value = resolveParam(clip, "radius", timelineTime, features) * (0.95 + gates.motion * 0.16);
     this.material.uniforms.uThickness.value = resolveParam(clip, "thickness", timelineTime, features);
-    this.material.uniforms.uSpin.value = resolveParam(clip, "spin", timelineTime, features) * (0.8 + gates.motion * 0.5);
+    this.material.uniforms.uPhase.value = this.phase.at(
+      clip,
+      timelineTime,
+      features,
+      ["spin", "reactivity"],
+      (t) => {
+        const motion = radialFamilyGates(features, t, resolveParam(clip, "reactivity", t, features)).motion;
+        return resolveParam(clip, "spin", t, features) * (0.8 + motion * 0.5);
+      },
+    );
     this.material.uniforms.uBurst.value = resolveParam(clip, "burst", timelineTime, features) + gates.accent * 0.28;
     this.material.uniforms.uSize.value = resolveParam(clip, "size", timelineTime, features);
     this.material.uniforms.uBrightness.value =

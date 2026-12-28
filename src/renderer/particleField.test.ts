@@ -10,6 +10,8 @@ describe("particleVisualEnergy", () => {
           return 0.5;
         case "bass":
           return 0.4;
+        case "bar":
+        case "section":
         case "onset":
           return 0.8;
         case "mid":

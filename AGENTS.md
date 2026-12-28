@@ -34,6 +34,10 @@ the domain language and `docs/adr/` for why the architecture is the way it is.
   only (`src/renderer/rng.ts`), no `Math.random()` in render paths, no
   delta-time state accumulation in presets (trails are the one exception and
   are frame-rate-normalized + warmup-resimulated on seek/pause). See ADR 0008.
+- Never write `uTime * uSpeed` with an audio-modulated speed: any change in
+  speed is multiplied by all elapsed time, so motion jumps more the later in
+  the song it is. Use `PhaseIntegrator` (`src/renderer/phase.ts`) and pass
+  the integral as `uPhase`.
 - The engine must stay canvas-agnostic: it runs against an `HTMLCanvasElement`
   in the preview and an `OffscreenCanvas` inside the export worker. No DOM
   access in `src/renderer/` or anything the worker imports.

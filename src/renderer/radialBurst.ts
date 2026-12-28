@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { FeatureSampler } from "@/model/evaluate";
 import { evaluateParam } from "@/model/evaluate";
 import type { VisualClip } from "@/model/types";
+import { PhaseIntegrator } from "@/renderer/phase";
 import { paramDescriptor } from "@/renderer/presets";
 import { DEPTH_FADE_GLSL, configureDepthCamera, radialFamilyGates } from "@/renderer/renderDynamics";
 import { createRng } from "@/renderer/rng";
@@ -11,7 +12,7 @@ uniform float uTime;
 uniform float uRays;
 uniform float uRadius;
 uniform float uSpread;
-uniform float uSpin;
+uniform float uPhase;
 uniform float uWobble;
 uniform float uBurst;
 uniform float uSize;
@@ -31,7 +32,7 @@ void main() {
   float ray = floor(aSeed.x * rays);
   float rayJitter = (aSeed.y - 0.5) * uSpread * (1.0 + uFine * 0.8);
   float angle = (ray + rayJitter) / rays * 6.28318530718;
-  angle += uTime * uSpin + sin(uTime * 0.9 + aSeed.z * 12.0) * uWobble * 0.25;
+  angle += uPhase + sin(uTime * 0.9 + aSeed.z * 12.0) * uWobble * 0.25;
 
   float radialNoise = pow(aSeed.z, 0.55);
   float ringBias = smoothstep(0.24, 0.78, uSpread);
@@ -89,6 +90,7 @@ function resolveParam(
 }
 
 export class RadialBurstInstance {
+  private readonly phase = new PhaseIntegrator();
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly material: THREE.ShaderMaterial;
@@ -115,7 +117,7 @@ export class RadialBurstInstance {
         uRays: { value: 12 },
         uRadius: { value: 0.8 },
         uSpread: { value: 0.2 },
-        uSpin: { value: 0.3 },
+        uPhase: { value: 0 },
         uWobble: { value: 0.3 },
         uBurst: { value: 0.2 },
         uSize: { value: 1 },
@@ -219,7 +221,16 @@ export class RadialBurstInstance {
     this.material.uniforms.uRays.value = resolveParam(clip, "rays", timelineTime, features);
     this.material.uniforms.uRadius.value = resolveParam(clip, "radius", timelineTime, features) * (0.94 + gates.motion * 0.18);
     this.material.uniforms.uSpread.value = resolveParam(clip, "spread", timelineTime, features);
-    this.material.uniforms.uSpin.value = resolveParam(clip, "spin", timelineTime, features) * (0.75 + gates.motion * 0.6);
+    this.material.uniforms.uPhase.value = this.phase.at(
+      clip,
+      timelineTime,
+      features,
+      ["spin", "reactivity"],
+      (t) => {
+        const motion = radialFamilyGates(features, t, resolveParam(clip, "reactivity", t, features)).motion;
+        return resolveParam(clip, "spin", t, features) * (0.75 + motion * 0.6);
+      },
+    );
     this.material.uniforms.uWobble.value = resolveParam(clip, "wobble", timelineTime, features) * (0.8 + gates.fine * 0.5);
     this.material.uniforms.uBurst.value = (resolveParam(clip, "burst", timelineTime, features) + gates.accent * 0.22) * gates.motion;
     this.material.uniforms.uSize.value = resolveParam(clip, "size", timelineTime, features);

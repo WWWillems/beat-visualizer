@@ -7,7 +7,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 uniform float uTime;
 uniform vec2 uResolution;
 uniform sampler2D uSpectrum;
-uniform float uFlow;
+uniform float uPhase;
 uniform float uScale;
 uniform float uWarp;
 uniform float uContrast;
@@ -22,7 +22,7 @@ void main() {
   float aspect = uResolution.x / max(1.0, uResolution.y);
   vec2 uvc = (vUv - 0.5) * vec2(aspect, 1.0);
   vec2 p = uvc * uScale;
-  float t = uTime * uFlow;
+  float t = uPhase;
 
   // Iterated domain warp turns smooth fbm into flowing ink / smoke.
   vec2 q = vec2(fbm(p + vec2(0.0, t * 0.6)), fbm(p + vec2(5.2, 1.3) + vec2(t * 0.5, 0.0)));
@@ -64,7 +64,7 @@ export class FluidFieldInstance extends FullscreenPreset {
     super(
       FRAGMENT_SHADER,
       {
-        uFlow: { value: 0.6 },
+        uPhase: { value: 0 },
         uScale: { value: 2.2 },
         uWarp: { value: 1.4 },
         uContrast: { value: 1.8 },
@@ -86,8 +86,16 @@ export class FluidFieldInstance extends FullscreenPreset {
     const reactivity = this.resolve(clip, "reactivity", timelineTime, features);
     const gates = flowFamilyGates(features, timelineTime, reactivity);
     const bass = features("bass", timelineTime);
-    this.material.uniforms.uFlow.value =
-      this.resolve(clip, "flow", timelineTime, features) * (0.7 + gates.motion * 0.6);
+    this.material.uniforms.uPhase.value = this.phase.at(
+      clip,
+      timelineTime,
+      features,
+      ["flow", "reactivity"],
+      (t) => {
+        const motion = flowFamilyGates(features, t, this.resolve(clip, "reactivity", t, features)).motion;
+        return this.resolve(clip, "flow", t, features) * (0.7 + motion * 0.6);
+      },
+    );
     this.material.uniforms.uScale.value = this.resolve(clip, "scale", timelineTime, features);
     this.material.uniforms.uWarp.value = this.resolve(clip, "warp", timelineTime, features);
     this.material.uniforms.uContrast.value = this.resolve(clip, "contrast", timelineTime, features);

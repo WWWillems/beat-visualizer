@@ -24,7 +24,7 @@ uniform vec2 uResolution;
 uniform sampler2D uSpectrum;
 uniform float uGrid;
 uniform float uDotScale;
-uniform float uField;
+uniform float uPhase;
 uniform float uSpectrumMix;
 uniform float uContrast;
 uniform float uBright;
@@ -41,7 +41,7 @@ void main() {
   vec2 f = fract(g) - 0.5;
 
   vec2 cellUv = (cell + 0.5) / cells;
-  float n = fbm(cellUv * 3.0 + vec2(uTime * uField, uTime * uField * 0.7));
+  float n = fbm(cellUv * 3.0 + vec2(uPhase, uPhase * 0.7));
   float spec = texture2D(uSpectrum, vec2(cellUv.x, 0.5)).r;
   float amp = mix(n, spec, uSpectrumMix);
 
@@ -64,7 +64,7 @@ export class HalftoneInstance extends FullscreenPreset {
       {
         uGrid: { value: 48 },
         uDotScale: { value: 0.45 },
-        uField: { value: 0.5 },
+        uPhase: { value: 0 },
         uSpectrumMix: { value: 0.5 },
         uContrast: { value: 1.6 },
         uBright: { value: 0.9 },
@@ -85,8 +85,16 @@ export class HalftoneInstance extends FullscreenPreset {
     const gates = particleFamilyGates(features, timelineTime, reactivity);
     this.material.uniforms.uGrid.value = Math.round(this.resolve(clip, "grid", timelineTime, features));
     this.material.uniforms.uDotScale.value = this.resolve(clip, "dotScale", timelineTime, features);
-    this.material.uniforms.uField.value =
-      this.resolve(clip, "field", timelineTime, features) * (0.6 + gates.motion * 0.7);
+    this.material.uniforms.uPhase.value = this.phase.at(
+      clip,
+      timelineTime,
+      features,
+      ["field", "reactivity"],
+      (t) => {
+        const motion = particleFamilyGates(features, t, this.resolve(clip, "reactivity", t, features)).motion;
+        return this.resolve(clip, "field", t, features) * (0.6 + motion * 0.7);
+      },
+    );
     this.material.uniforms.uSpectrumMix.value = this.resolve(clip, "spectrum", timelineTime, features);
     this.material.uniforms.uContrast.value = this.resolve(clip, "contrast", timelineTime, features);
     this.material.uniforms.uBright.value =

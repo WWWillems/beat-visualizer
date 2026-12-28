@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { FeatureSampler } from "@/model/evaluate";
 import { evaluateParam } from "@/model/evaluate";
 import type { VisualClip } from "@/model/types";
+import { PhaseIntegrator } from "@/renderer/phase";
 import { paramDescriptor } from "@/renderer/presets";
 import { DEPTH_FADE_GLSL, configureDepthCamera, radialFamilyGates } from "@/renderer/renderDynamics";
 import { createRng } from "@/renderer/rng";
@@ -10,7 +11,7 @@ const VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
 uniform float uTwist;
 uniform float uDisplace;
-uniform float uSpin;
+uniform float uPhase;
 uniform float uDepth;
 uniform float uBass;
 
@@ -38,7 +39,7 @@ void main() {
   float h = hash13(base + 3.17);
   pos += normalize(pos + 1e-5) * sin(uTime * 1.3 + h * 6.28318530718) * uDisplace * (0.5 + uBass) * 0.4;
 
-  float spin = uTime * uSpin;
+  float spin = uPhase;
   pos.xz = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * pos.xz;
   // Keep the structure well inside the camera's near plane: scale to a
   // subject-sized cube and only mildly stretch depth.
@@ -116,6 +117,7 @@ export function buildLatticePositions(cells: number, seed: number): Float32Array
 }
 
 export class LatticeInstance {
+  private readonly phase = new PhaseIntegrator();
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly material: THREE.ShaderMaterial;
@@ -141,7 +143,7 @@ export class LatticeInstance {
         uTime: { value: 0 },
         uTwist: { value: 0 },
         uDisplace: { value: 0.25 },
-        uSpin: { value: 0.3 },
+        uPhase: { value: 0 },
         uDepth: { value: 0.5 },
         uBrightness: { value: 0.8 },
         uEnergy: { value: 1 },
@@ -232,8 +234,16 @@ export class LatticeInstance {
     this.material.uniforms.uTwist.value = resolveParam(clip, "twist", timelineTime, features);
     this.material.uniforms.uDisplace.value =
       resolveParam(clip, "displace", timelineTime, features) * (0.7 + gates.accent * 0.6);
-    this.material.uniforms.uSpin.value =
-      resolveParam(clip, "spin", timelineTime, features) * (0.8 + gates.motion * 0.4);
+    this.material.uniforms.uPhase.value = this.phase.at(
+      clip,
+      timelineTime,
+      features,
+      ["spin", "reactivity"],
+      (t) => {
+        const motion = radialFamilyGates(features, t, resolveParam(clip, "reactivity", t, features)).motion;
+        return resolveParam(clip, "spin", t, features) * (0.8 + motion * 0.4);
+      },
+    );
     this.material.uniforms.uDepth.value = resolveParam(clip, "depth", timelineTime, features);
     this.material.uniforms.uBrightness.value =
       resolveParam(clip, "brightness", timelineTime, features) * gates.brightness;

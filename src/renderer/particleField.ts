@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { FeatureSampler } from "@/model/evaluate";
 import type { VisualClip } from "@/model/types";
 import { evaluateParam } from "@/model/evaluate";
+import { PhaseIntegrator } from "@/renderer/phase";
 import { paramDescriptor } from "@/renderer/presets";
 import {
   DEPTH_FADE_GLSL,
@@ -15,7 +16,7 @@ import { createRng } from "@/renderer/rng";
 const VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
 uniform float uSpread;
-uniform float uSpeed;
+uniform float uPhase;
 uniform float uTurbulence;
 uniform float uBurst;
 uniform float uSize;
@@ -34,10 +35,10 @@ void main() {
   float theta = aSeed.y * 6.28318530718;
   float phi = acos(2.0 * aSeed.z - 1.0);
   float rate = 0.2 + aSeed.w * 0.8;
-  float depthOrbit = uTime * uSpeed * (0.1 + rate * 0.25);
+  float depthOrbit = uPhase * (0.1 + rate * 0.25);
 
   // Stateless orbital motion: position is a pure function of time.
-  float angle = theta + uTime * uSpeed * rate;
+  float angle = theta + uPhase * rate;
   vec3 pos = vec3(
     radius * sin(phi) * cos(angle),
     radius * cos(phi),
@@ -101,6 +102,7 @@ export function particleAudioGates(visualEnergy: number, reactivity: number): Pa
  * carries state, decayed in a frame-rate-normalized way.
  */
 export class ParticleFieldInstance {
+  private readonly phase = new PhaseIntegrator();
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly material: THREE.ShaderMaterial;
@@ -125,7 +127,7 @@ export class ParticleFieldInstance {
       uniforms: {
         uTime: { value: 0 },
         uSpread: { value: 1 },
-        uSpeed: { value: 0.5 },
+        uPhase: { value: 0 },
         uTurbulence: { value: 0.3 },
         uBurst: { value: 0 },
         uSize: { value: 2 },
@@ -226,13 +228,13 @@ export class ParticleFieldInstance {
     dt: number,
     features: FeatureSampler,
   ): void {
-    const resolve = (key: string): number => {
+    const resolve = (key: string, time = timelineTime): number => {
       const desc = paramDescriptor(clip.presetId, key);
       if (!desc) return 0;
       return evaluateParam(
         clip,
         key,
-        timelineTime,
+        time,
         { min: desc.min, max: desc.max },
         desc.defaultValue,
         features,
@@ -248,7 +250,13 @@ export class ParticleFieldInstance {
     configureDepthCamera(this.camera, this.targetA.width / this.targetA.height, clipTime, gates.depth, 0.08);
     this.material.uniforms.uTime.value = clipTime;
     this.material.uniforms.uSpread.value = resolve("spread");
-    this.material.uniforms.uSpeed.value = resolve("speed") * gates.motion;
+    this.material.uniforms.uPhase.value = this.phase.at(
+      clip,
+      timelineTime,
+      features,
+      ["speed", "reactivity"],
+      (t) => resolve("speed", t) * particleFamilyGates(features, t, resolve("reactivity", t)).motion,
+    );
     this.material.uniforms.uTurbulence.value = resolve("turbulence") * gates.motion;
     this.material.uniforms.uBurst.value = (resolve("burst") + gates.accent * 0.18) * gates.motion;
     this.material.uniforms.uSize.value = resolve("size");

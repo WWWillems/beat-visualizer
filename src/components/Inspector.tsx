@@ -25,7 +25,16 @@ import { renderLookThumbnail } from "@/renderer/thumbnail";
 import { useEditorStore } from "@/state/editorStore";
 import { useProjectStore } from "@/state/projectStore";
 
-const MODULATION_SOURCES: ModulationSource[] = ["rms", "bass", "mid", "high", "beat", "onset"];
+const MODULATION_SOURCES: ModulationSource[] = [
+  "rms",
+  "bass",
+  "mid",
+  "high",
+  "beat",
+  "bar",
+  "onset",
+  "section",
+];
 const lookThumbnailCache = new Map<string, string>();
 
 function findSelected(project: Project, trackId: string | null, clipId: string | null) {

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { FeatureSampler } from "@/model/evaluate";
 import { evaluateParam } from "@/model/evaluate";
 import type { VisualClip } from "@/model/types";
+import { PhaseIntegrator } from "@/renderer/phase";
 import { paramDescriptor } from "@/renderer/presets";
 import { DEPTH_FADE_GLSL, configureDepthCamera, flowFamilyGates } from "@/renderer/renderDynamics";
 import { createRng } from "@/renderer/rng";
@@ -12,7 +13,7 @@ const VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
 uniform float uLength;
 uniform float uCurl;
-uniform float uSpeed;
+uniform float uPhase;
 uniform float uSpread;
 uniform float uWobble;
 uniform float uDepth;
@@ -33,7 +34,7 @@ void main() {
   float dir = aSeed.w < 0.5 ? -1.0 : 1.0;
   float t = aT;
 
-  float ang = a0 + t * uCurl * dir * 2.0 + sin(uTime * uSpeed + phase) * uWobble * 0.6;
+  float ang = a0 + t * uCurl * dir * 2.0 + sin(uPhase + phase) * uWobble * 0.6;
   float rad = r0 + t * uLength * (1.0 + uBass * 0.4);
   vec2 xy = vec2(cos(ang), sin(ang)) * rad;
   xy += vec2(sin(t * 9.0 + phase), cos(t * 7.0 + phase)) * uWobble * 0.05 * t;
@@ -71,6 +72,7 @@ function resolveParam(
 }
 
 export class StrokesInstance {
+  private readonly phase = new PhaseIntegrator();
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly material: THREE.ShaderMaterial;
@@ -96,7 +98,7 @@ export class StrokesInstance {
         uTime: { value: 0 },
         uLength: { value: 0.7 },
         uCurl: { value: 1.2 },
-        uSpeed: { value: 0.5 },
+        uPhase: { value: 0 },
         uSpread: { value: 0.5 },
         uWobble: { value: 0.3 },
         uDepth: { value: 0.45 },
@@ -216,8 +218,16 @@ export class StrokesInstance {
     this.material.uniforms.uLength.value = resolveParam(clip, "length", timelineTime, features);
     this.material.uniforms.uCurl.value =
       resolveParam(clip, "curl", timelineTime, features) * (0.85 + gates.accent * 0.4);
-    this.material.uniforms.uSpeed.value =
-      resolveParam(clip, "speed", timelineTime, features) * (0.7 + gates.motion * 0.6);
+    this.material.uniforms.uPhase.value = this.phase.at(
+      clip,
+      timelineTime,
+      features,
+      ["speed", "reactivity"],
+      (t) => {
+        const motion = flowFamilyGates(features, t, resolveParam(clip, "reactivity", t, features)).motion;
+        return resolveParam(clip, "speed", t, features) * (0.7 + motion * 0.6);
+      },
+    );
     this.material.uniforms.uSpread.value = resolveParam(clip, "spread", timelineTime, features);
     this.material.uniforms.uWobble.value =
       resolveParam(clip, "wobble", timelineTime, features) * (0.8 + gates.fine * 0.5);

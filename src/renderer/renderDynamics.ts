@@ -20,6 +20,8 @@ export const LOOK_HERO_FEATURES: Record<ModulationSource, number> = {
   high: 0.62,
   beat: 1,
   onset: 0.9,
+  bar: 1,
+  section: 0.8,
 };
 
 export const DEPTH_FADE_GLSL = /* glsl */ `

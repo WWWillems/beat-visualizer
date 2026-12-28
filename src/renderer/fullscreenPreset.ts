@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { SPECTRAL_BIN_COUNT, type SpectralSampler } from "@/audio/features";
 import { evaluateParam, type FeatureSampler } from "@/model/evaluate";
 import type { VisualClip } from "@/model/types";
+import { PhaseIntegrator } from "@/renderer/phase";
 import { paramDescriptor } from "@/renderer/presets";
 
 /**
@@ -79,6 +80,7 @@ float fbm(vec2 p) {
  * accumulation here — so these presets are deterministic without warmup.
  */
 export abstract class FullscreenPreset {
+  protected readonly phase = new PhaseIntegrator();
   protected readonly scene = new THREE.Scene();
   protected readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   protected readonly material: THREE.ShaderMaterial;

@@ -9,6 +9,7 @@ export type SpectralSampler = (time: number, target?: Float32Array) => Float32Ar
 const BEAT_PULSE_DECAY = 0.3;
 /** Detected transients should feel snappier than the musical beat grid. */
 const ONSET_PULSE_DECAY = 0.16;
+const BEATS_PER_BAR = 4;
 
 function sampleArray(values: Float32Array, featureRate: number, time: number): number {
   if (values.length === 0 || time < 0) return 0;
@@ -23,9 +24,9 @@ function sampleArray(values: Float32Array, featureRate: number, time: number): n
  * The "beat" feature is a pulse that jumps to 1 on each grid beat and decays
  * exponentially. Derived purely from (time, grid), so it is deterministic.
  */
-function beatPulse(grid: BeatGrid | null, time: number): number {
+function beatPulse(grid: BeatGrid | null, time: number, beatsPerPulse = 1): number {
   if (!grid || grid.bpm <= 0) return 0;
-  const period = 60 / grid.bpm;
+  const period = (60 / grid.bpm) * beatsPerPulse;
   const sinceFirst = time - grid.offset;
   if (sinceFirst < 0) return 0;
   const sinceBeat = sinceFirst % period;
@@ -57,10 +58,29 @@ function onsetPulse(analysis: AudioAnalysis | null, time: number): number {
   return Math.exp((-sinceOnset / ONSET_PULSE_DECAY) * 4);
 }
 
+const samplerCache = new WeakMap<object, { bpm?: number; offset?: number; sampler: FeatureSampler }>();
+const NO_ANALYSIS = {};
+
 /**
  * Builds the deterministic feature sampler used by both preview and export.
+ * Equal inputs return the same instance, because renderers key caches of
+ * integrated motion (see `PhaseIntegrator`) on sampler identity.
  */
 export function createFeatureSampler(
+  analysis: AudioAnalysis | null,
+  beatGrid: BeatGrid | null,
+): FeatureSampler {
+  const cacheKey = analysis ?? NO_ANALYSIS;
+  const cached = samplerCache.get(cacheKey);
+  if (cached && cached.bpm === beatGrid?.bpm && cached.offset === beatGrid?.offset) {
+    return cached.sampler;
+  }
+  const sampler = buildFeatureSampler(analysis, beatGrid);
+  samplerCache.set(cacheKey, { bpm: beatGrid?.bpm, offset: beatGrid?.offset, sampler });
+  return sampler;
+}
+
+function buildFeatureSampler(
   analysis: AudioAnalysis | null,
   beatGrid: BeatGrid | null,
 ): FeatureSampler {
@@ -78,6 +98,10 @@ export function createFeatureSampler(
         return beatPulse(beatGrid, time);
       case "onset":
         return onsetPulse(analysis, time);
+      case "bar":
+        return beatPulse(beatGrid, time, BEATS_PER_BAR);
+      case "section":
+        return analysis ? sampleArray(analysis.rms, analysis.featureRate, time) : 0;
       default: {
         const exhaustive: never = source;
         throw new Error(`Unhandled modulation source: ${String(exhaustive)}`);
