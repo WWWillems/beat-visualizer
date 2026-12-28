@@ -20,4 +20,4 @@ static site.
 - Export performance is bounded by the user's machine; a worker-based
   pipeline keeps exports running in background tabs.
 - Projects and media persist locally (see ADR 0009); nothing leaves the
-  user's machine.
+  user's machine unless they publish a video (see ADR 0011).

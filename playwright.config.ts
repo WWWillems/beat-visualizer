@@ -22,6 +22,8 @@ export default defineConfig({
   webServer: {
     command: `pnpm dev --port ${PORT} --strictPort`,
     url: BASE_URL,
+    // Google and YouTube are mocked in e2e/publish.spec.ts; no real account is used.
+    env: { VITE_GOOGLE_CLIENT_ID: "e2e-client-id" },
     reuseExistingServer: false,
   },
 });

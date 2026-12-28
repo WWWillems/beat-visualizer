@@ -95,5 +95,8 @@ The vocabulary of this codebase. Use these terms; don't invent parallel ones.
   document, not undoable, and not persisted with exports.
 - **Proof / final export** — half-resolution fast export vs full-resolution
   (1080p-class) upload-ready MP4. Both H.264 + AAC at 30 FPS.
+- **Publish** — render the final export and upload it to the artist's YouTube
+  channel (`src/publish/`). The form's **Publish draft** is prefilled from the
+  Song name and Artist brand settings and is not part of the Project document.
 - **Aspect ratio layouts** — one project supports 16:9, 9:16, 1:1, 4:5;
   image clips can carry per-ratio layout overrides (`layoutOverrides`).

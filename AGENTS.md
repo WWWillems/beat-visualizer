@@ -68,6 +68,9 @@ the domain language and `docs/adr/` for why the architecture is the way it is.
   which is the preview's. `dispose()` doesn't free one. Render throwaway frames
   through `renderThumbnail` (`src/renderer/thumbnail.ts`), one at a time.
 - `decodeAudioData` is main-thread only; decode there, analyze in the worker.
+- YouTube uploads (`src/publish/youtube.ts`) must retry within one resumable
+  session: starting a new one after a dropped connection can create a duplicate
+  video. Never test against a real account; e2e mocks Google and YouTube.
 - H.264 requires even pixel dimensions; export rounds to multiples of 2.
 - Playwright's bundled Chromium encodes H.264, and when native AAC is
   missing the `@mediabunny/aac-encoder` WASM fallback registers

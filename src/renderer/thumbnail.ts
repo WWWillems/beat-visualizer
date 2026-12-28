@@ -66,16 +66,16 @@ function renderThumbnail(
 }
 
 /**
- * Renders the project thumbnail: a deterministic frame at 25% of the
- * timeline (see "Project thumbnail" in CONTEXT.md). Uses its own small
+ * Renders the project's frame at `time` as a PNG. Uses its own
  * OffscreenCanvas engine so the visible preview is untouched.
  */
-export function renderProjectThumbnail(
+export function renderProjectFrame(
   project: Project,
   analysis: AudioAnalysis | null,
+  time: number,
+  width: number,
 ): Promise<Blob | null> {
   const spec = ASPECT_RATIOS[project.aspectRatio];
-  const width = THUMBNAIL_WIDTH;
   const height = Math.round(((width * spec.height) / spec.width) / 2) * 2;
 
   return renderThumbnail(width, height, (engine) => {
@@ -85,7 +85,6 @@ export function renderProjectThumbnail(
 
     const features = createFeatureSampler(analysis, project.beatGrid);
     const spectrum = createSpectralSampler(analysis);
-    const time = project.duration * 0.25;
     const step = 1 / project.fps;
     for (let k = WARMUP_FRAMES; k >= 0; k--) {
       engine.renderFrame({ project, time: Math.max(0, time - k * step), features, spectrum });
@@ -93,11 +92,12 @@ export function renderProjectThumbnail(
   });
 }
 
+/** The frame at 25% of the timeline (see "Project thumbnail" in CONTEXT.md). */
 export async function generateAndStoreThumbnail(
   project: Project,
   analysis: AudioAnalysis | null,
 ): Promise<void> {
-  const blob = await renderProjectThumbnail(project, analysis);
+  const blob = await renderProjectFrame(project, analysis, project.duration * 0.25, THUMBNAIL_WIDTH);
   if (blob) {
     await saveThumbnail(project.id, blob);
   }

@@ -5,7 +5,8 @@ from MP3/WAV files and exporting them as upload-ready MP4 videos (H.264 +
 AAC) for YouTube, Instagram, and TikTok.
 
 Everything runs client-side: audio analysis, WebGL rendering, video encoding,
-and project storage. There is no backend.
+and project storage. There is no backend. Nothing leaves your computer unless
+you publish a video.
 
 ## Features
 
@@ -27,6 +28,10 @@ and project storage. There is no backend.
   [Mediabunny](https://mediabunny.dev), with proof (half-res) and final
   quality presets, progress, and cancellation. AAC encoding falls back to a
   bundled WASM encoder when the browser lacks native support.
+
+- Publish to YouTube from the browser: renders the video and uploads it with
+  title, description, tags, thumbnail, and visibility (private by default) or a
+  scheduled time.
 
 ## Browser support
 
@@ -63,6 +68,23 @@ regenerated with:
 node scripts/make-fixture.mjs
 ```
 
+## Publishing to YouTube
+
+Publishing needs your own Google OAuth client ID (free, one-time setup):
+
+1. Create a project in the [Google Cloud Console](https://console.cloud.google.com/).
+2. Under APIs & Services > Library, enable **YouTube Data API v3**.
+3. Set up the Google Auth Platform (consent screen) with audience **External**,
+   keep it in testing, and add your own Google account as a test user.
+4. Create an OAuth client of type **Web application** and add
+   `http://localhost:5173` under Authorized JavaScript origins. Add the site's
+   own address as well if you host the app.
+5. Copy `.env.example` to `.env.local`, set `VITE_GOOGLE_CLIENT_ID` to the
+   client ID, and restart `pnpm dev`. The client secret is not used.
+
+Google warns that the app is unverified when you connect; that is expected for
+your own project. The sign-in lasts about an hour and is forgotten on reload.
+
 ## Keyboard shortcuts
 
 - Space - play/pause.
@@ -81,6 +103,7 @@ node scripts/make-fixture.mjs
   canvas-agnostic, works with OffscreenCanvas).
 - `src/export/` — capability checks, export worker (render → WebCodecs →
   Mediabunny MP4 mux), orchestration.
+- `src/publish/` — Google sign-in, YouTube metadata, and resumable upload.
 - `src/state/` — Zustand stores: undoable project document (zundo) and
   ephemeral editor state.
 - `src/storage/` — IndexedDB persistence for project documents and media

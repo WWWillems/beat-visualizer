@@ -4,6 +4,7 @@ import { ImportDropZone } from "@/components/ImportDropZone";
 import { Inspector } from "@/components/Inspector";
 import { ProjectMenu } from "@/components/ProjectMenu";
 import { ProjectBrowser } from "@/components/ProjectBrowser";
+import { PublishDialog } from "@/components/PublishDialog";
 import { RenderView } from "@/components/RenderView";
 import { SettingsScreen } from "@/components/SettingsScreen";
 import { Timeline } from "@/components/Timeline";
@@ -113,6 +114,7 @@ export default function App() {
           </SelectContent>
         </Select>
         <ExportDialog />
+        <PublishDialog />
       </header>
 
       {view === "settings" ? (
