@@ -37,7 +37,24 @@ const MODULATION_SOURCES: ModulationSource[] = [
 ];
 /** Clip seeds are unsigned 32-bit integers, the range `createRng` accepts. */
 const SEED_RANGE = 2 ** 32;
-const lookThumbnailCache = new Map<string, string>();
+/** Finished thumbnails, as object URLs by Look id. */
+const lookThumbnails = new Map<string, string>();
+/** Thumbnails being rendered, so reopening the chooser doesn't queue them twice. */
+const pendingLookThumbnails = new Map<string, Promise<string | null>>();
+
+function loadLookThumbnail(look: LookDescriptor): Promise<string | null> {
+  const pending = pendingLookThumbnails.get(look.id);
+  if (pending) return pending;
+  const load = renderLookThumbnail(look).then((blob) => {
+    pendingLookThumbnails.delete(look.id);
+    if (!blob) return null;
+    const url = URL.createObjectURL(blob);
+    lookThumbnails.set(look.id, url);
+    return url;
+  });
+  pendingLookThumbnails.set(look.id, load);
+  return load;
+}
 
 function findSelected(project: Project, trackId: string | null, clipId: string | null) {
   const track = project.tracks.find((t) => t.id === trackId);
@@ -89,21 +106,18 @@ function BeatGridSection() {
 }
 
 function useLookThumbnail(look: LookDescriptor): string | null {
-  const [src, setSrc] = useState<string | null>(() => lookThumbnailCache.get(look.id) ?? null);
+  const [src, setSrc] = useState<string | null>(() => lookThumbnails.get(look.id) ?? null);
 
   useEffect(() => {
-    const cached = lookThumbnailCache.get(look.id);
+    const cached = lookThumbnails.get(look.id);
     if (cached) {
       setSrc(cached);
       return;
     }
 
     let cancelled = false;
-    void renderLookThumbnail(look).then((blob) => {
-      if (cancelled || !blob) return;
-      const url = URL.createObjectURL(blob);
-      lookThumbnailCache.set(look.id, url);
-      setSrc(url);
+    void loadLookThumbnail(look).then((url) => {
+      if (!cancelled && url) setSrc(url);
     });
 
     return () => {

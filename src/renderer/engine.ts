@@ -317,4 +317,13 @@ export class RenderEngine {
     }
     this.renderer.dispose();
   }
+
+  /**
+   * Disposes and gives the WebGL context back right away instead of whenever
+   * the canvas is garbage collected. The canvas can't be rendered to again.
+   */
+  disposeWithContext(): void {
+    this.dispose();
+    this.renderer.forceContextLoss();
+  }
 }

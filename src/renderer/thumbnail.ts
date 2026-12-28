@@ -36,23 +36,49 @@ const syntheticLookSpectrum: SpectralSampler = (time, target = new Float32Array(
   return target;
 };
 
+let lastRender: Promise<unknown> = Promise.resolve();
+
+/**
+ * Renders one thumbnail at a time, each on its own short-lived engine.
+ * Browsers allow only about 16 WebGL contexts and drop the oldest beyond
+ * that, which is the visible preview's.
+ */
+function renderThumbnail(
+  width: number,
+  height: number,
+  draw: (engine: RenderEngine) => void,
+): Promise<Blob | null> {
+  const render = lastRender.then(async () => {
+    let engine: RenderEngine | null = null;
+    try {
+      const canvas = new OffscreenCanvas(width, height);
+      engine = new RenderEngine(canvas, width, height);
+      draw(engine);
+      return await canvas.convertToBlob({ type: "image/png" });
+    } catch {
+      return null; // Thumbnails are best-effort; never break editing over one.
+    } finally {
+      engine?.disposeWithContext();
+    }
+  });
+  lastRender = render;
+  return render;
+}
+
 /**
  * Renders the project thumbnail: a deterministic frame at 25% of the
  * timeline (see "Project thumbnail" in CONTEXT.md). Uses its own small
  * OffscreenCanvas engine so the visible preview is untouched.
  */
-export async function renderProjectThumbnail(
+export function renderProjectThumbnail(
   project: Project,
   analysis: AudioAnalysis | null,
 ): Promise<Blob | null> {
   const spec = ASPECT_RATIOS[project.aspectRatio];
   const width = THUMBNAIL_WIDTH;
   const height = Math.round(((width * spec.height) / spec.width) / 2) * 2;
-  const canvas = new OffscreenCanvas(width, height);
 
-  let engine: RenderEngine | null = null;
-  try {
-    engine = new RenderEngine(canvas, width, height);
+  return renderThumbnail(width, height, (engine) => {
     for (const [assetId, bitmap] of listImageBitmaps()) {
       engine.setImage(assetId, bitmap);
     }
@@ -64,13 +90,7 @@ export async function renderProjectThumbnail(
     for (let k = WARMUP_FRAMES; k >= 0; k--) {
       engine.renderFrame({ project, time: Math.max(0, time - k * step), features, spectrum });
     }
-
-    return await canvas.convertToBlob({ type: "image/png" });
-  } catch {
-    return null; // Thumbnails are best-effort; never break editing over one.
-  } finally {
-    engine?.dispose();
-  }
+  });
 }
 
 export async function generateAndStoreThumbnail(
@@ -127,11 +147,8 @@ function projectForLook(look: LookDescriptor): Project {
   };
 }
 
-export async function renderLookThumbnail(look: LookDescriptor): Promise<Blob | null> {
-  const canvas = new OffscreenCanvas(LOOK_THUMBNAIL_SIZE, LOOK_THUMBNAIL_SIZE);
-  let engine: RenderEngine | null = null;
-  try {
-    engine = new RenderEngine(canvas, LOOK_THUMBNAIL_SIZE, LOOK_THUMBNAIL_SIZE);
+export function renderLookThumbnail(look: LookDescriptor): Promise<Blob | null> {
+  return renderThumbnail(LOOK_THUMBNAIL_SIZE, LOOK_THUMBNAIL_SIZE, (engine) => {
     const project = projectForLook(look);
     const step = 1 / project.fps;
     for (let k = WARMUP_FRAMES; k >= 0; k--) {
@@ -142,10 +159,5 @@ export async function renderLookThumbnail(look: LookDescriptor): Promise<Blob | 
         spectrum: syntheticLookSpectrum,
       });
     }
-    return await canvas.convertToBlob({ type: "image/png" });
-  } catch {
-    return null;
-  } finally {
-    engine?.dispose();
-  }
+  });
 }

@@ -64,6 +64,9 @@ the domain language and `docs/adr/` for why the architecture is the way it is.
 - WebCodecs, OffscreenCanvas, and WebGL only exist in a real browser. Don't
   try to unit-test them; that's what the e2e suite is for. Vitest runs in
   plain Node by design.
+- Browsers allow about 16 live WebGL contexts and drop the oldest beyond that,
+  which is the preview's. `dispose()` doesn't free one. Render throwaway frames
+  through `renderThumbnail` (`src/renderer/thumbnail.ts`), one at a time.
 - `decodeAudioData` is main-thread only; decode there, analyze in the worker.
 - H.264 requires even pixel dimensions; export rounds to multiples of 2.
 - Playwright's bundled Chromium encodes H.264, and when native AAC is

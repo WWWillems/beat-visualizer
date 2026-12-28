@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState, type WheelEvent } from "react
 import { transport } from "@/audio/playback";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import type { Clip, Track } from "@/model/types";
+import type { Clip, Track, VisualClip } from "@/model/types";
+import { lookDescriptor, PRESETS } from "@/renderer/presets";
 import { useEditorStore } from "@/state/editorStore";
 import { addVisualClipAt, importAudioFile, importImageFile } from "@/state/importActions";
 import { useProjectStore } from "@/state/projectStore";
@@ -34,6 +35,11 @@ function formatRulerTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   const remainder = Math.floor(seconds % 60);
   return `${minutes}:${remainder.toString().padStart(2, "0")}`;
+}
+
+function visualClipLabel(clip: VisualClip): string {
+  const look = clip.lookId ? lookDescriptor(clip.lookId) : undefined;
+  return look?.label ?? PRESETS[clip.presetId].label;
 }
 
 function PlayheadLine({ pxPerSecond }: { pxPerSecond: number }) {
@@ -333,8 +339,11 @@ function ClipView({
           }}
         />
       )}
-      <div className="truncate px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground">
-        {clip.type === "visual" ? "Particle Field" : clip.type}
+      <div
+        data-testid="clip-label"
+        className="truncate px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground"
+      >
+        {clip.type === "visual" ? visualClipLabel(clip) : clip.type}
       </div>
       {clip.type === "audio" && <AudioWaveform width={width} />}
       {canResize && (

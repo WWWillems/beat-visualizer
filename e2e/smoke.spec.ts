@@ -52,7 +52,7 @@ test("import, analyze, preview, and export an MP4", async ({ page }) => {
 
   // Add a visual clip at the playhead and confirm it appears with selection.
   await page.getByRole("button", { name: "Add visual clip at playhead" }).click();
-  await expect(page.getByText("Particle Field").first()).toBeVisible();
+  await expect(page.getByTestId("clip-label").filter({ hasText: "Orbit Dust" })).toBeVisible();
 
   // Playback: space starts the transport and the clock advances.
   await page.keyboard.press("Space");
@@ -91,6 +91,32 @@ test("import, analyze, preview, and export an MP4", async ({ page }) => {
   const size = statSync(filePath).size;
   // 8 seconds of 960x540 video + audio must be at least ~100 KB.
   expect(size).toBeGreaterThan(100_000);
+});
+
+test("preview survives rendering the Look gallery, and clips are named after their Look", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto("/");
+  await page.locator(AUDIO_FILE_INPUT).first().setInputFiles(FIXTURE);
+  await expect(page.locator("#bpm")).toBeVisible({ timeout: 30_000 });
+
+  // Every thumbnail is a WebGL render; the browser drops the oldest context,
+  // the preview's, when too many are open at once. Listen for the loss itself:
+  // some browsers restore the context soon after, others never do.
+  const preview = page.locator("canvas").first();
+  await preview.evaluate((canvas) => {
+    canvas.addEventListener("webglcontextlost", () => canvas.setAttribute("data-context-lost", ""));
+  });
+  await page.getByRole("button", { name: "Add visual clip at playhead" }).click();
+  await expect(page.getByRole("button", { name: "Ink Fibers" })).toBeVisible();
+  await expect(page.getByText("Rendering", { exact: true })).toHaveCount(0, { timeout: 60_000 });
+  await expect(preview).not.toHaveAttribute("data-context-lost");
+
+  const label = page.getByTestId("clip-label").filter({ hasNotText: "audio" });
+  await expect(label).toHaveText("Orbit Dust");
+  await page.getByRole("button", { name: "Ink Fibers" }).click();
+  await expect(label).toHaveText("Ink Fibers");
 });
 
 test("project persists across a reload", async ({ page }) => {
