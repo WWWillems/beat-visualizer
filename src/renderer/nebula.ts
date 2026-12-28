@@ -1,6 +1,6 @@
 import type { FeatureSampler } from "@/model/evaluate";
 import type { VisualClip } from "@/model/types";
-import { FullscreenPreset, NOISE_GLSL } from "@/renderer/fullscreenPreset";
+import { FullscreenPreset, NOISE_GLSL, SEED_GLSL, SPECTRUM_GLSL } from "@/renderer/fullscreenPreset";
 import { particleFamilyGates } from "@/renderer/renderDynamics";
 
 const FRAGMENT_SHADER = /* glsl */ `
@@ -17,6 +17,8 @@ uniform float uBass;
 varying vec2 vUv;
 
 ${NOISE_GLSL}
+${SEED_GLSL}
+${SPECTRUM_GLSL}
 
 float worley(vec2 p) {
   vec2 n = floor(p);
@@ -36,25 +38,37 @@ float worley(vec2 p) {
 void main() {
   float aspect = uResolution.x / max(1.0, uResolution.y);
   vec2 p = (vUv - 0.5) * vec2(aspect, 1.0);
-  vec2 sp = p * uScale + uPhase * vec2(0.1, 0.07);
+  vec2 sp = seeded(p * uScale * mix(0.88, 1.14, uSeedTraits.y)) + uPhase * vec2(0.1, 0.07);
 
   // Sharpened cells: pow deepens the gaps between worley knots so the
   // cluster reads as distinct cores instead of soft bokeh blobs.
   float w = pow(1.0 - worley(sp), 1.7);
-  float cloud = fbm(sp * 0.6 + uPhase * 0.05);
+
+  // Plasma: a warped field folded twice into sharp filaments of two sizes
+  // over a dim body, so the cloud has arcs and voids instead of haze.
+  vec2 warp = vec2(fbm(sp * 0.55 + uPhase * 0.05), fbm(sp * 0.55 + vec2(5.2, 1.3) - uPhase * 0.06));
+  vec2 wp = sp * 0.7 + (warp - 0.5) * 3.4;
+  float body = fbm(wp);
+  float arc = 1.0 - abs(body * 2.0 - 0.96);
+  float fine = 1.0 - abs(fbm(wp * 2.3 + vec2(3.1, 8.4)) * 2.0 - 0.96);
+  float cloud = body * 0.34 + pow(arc, 7.0) * 0.62 + pow(fine, 9.0) * (0.12 + body * 0.5);
   // Wispy detail: ridged fine fbm modulates the cells so they read as
   // filamented gas rather than uniform blobs.
   float wisp = 1.0 - abs(fbm(sp * 1.7 - uPhase * 0.04) * 2.0 - 1.0);
   float field = mix(cloud, w * (0.3 + wisp * 1.05), uCells);
 
-  float spec = texture2D(uSpectrum, vec2(clamp(length(p), 0.0, 1.0), 0.5)).r;
-  field += spec * 0.12;
+  // Bass sits in the core and highs at the rim, bent along the cloud.
+  float spec = smoothSpectrum(uSpectrum, length(p) + (warp.x - 0.5) * 0.7);
+  field += spec * mix(0.12, 0.3 * field, 1.0 - uCells);
 
   // Cluster silhouette: an fbm-broken radial mask keeps the nebula an
   // asymmetric subject on black instead of a wall-to-wall texture.
-  float edge = fbm(p * 2.3 + vec2(7.7, 3.1));
-  float mask = 1.0 - smoothstep(0.12, 0.78, length(p) + (edge - 0.5) * 0.5);
-  mask = mix(1.0 - smoothstep(0.2, 0.95, length(p)), mask, uFalloff);
+  // The seed also stretches it into a differently oriented ellipse.
+  float stretch = mix(0.82, 1.0, uSeedTraits.w);
+  float radius = length(rotate2d(p, uSeedTraits.z * 3.14159265) * vec2(stretch, 1.0 / stretch));
+  float edge = fbm(seeded(p * 2.3) + vec2(7.7, 3.1));
+  float mask = 1.0 - smoothstep(0.12, 0.78, radius + (edge - 0.5) * 0.5);
+  mask = mix(1.0 - smoothstep(0.2, 0.95, radius), mask, uFalloff);
 
   // Mask before the contrast curve so the rim decays into wisps instead of
   // clamped-bright blobs that ignore the falloff.
@@ -68,7 +82,7 @@ void main() {
 `;
 
 export class NebulaInstance extends FullscreenPreset {
-  constructor(_seed: number, width: number, height: number) {
+  constructor(seed: number, width: number, height: number) {
     super(
       FRAGMENT_SHADER,
       {
@@ -80,6 +94,7 @@ export class NebulaInstance extends FullscreenPreset {
         uBright: { value: 0.85 },
         uBass: { value: 0 },
       },
+      seed,
       width,
       height,
     );
