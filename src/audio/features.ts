@@ -5,10 +5,16 @@ import type { BeatGrid, ModulationSource } from "@/model/types";
 export const SPECTRAL_BIN_COUNT = 64;
 export type SpectralSampler = (time: number, target?: Float32Array) => Float32Array;
 
-/** How long the beat pulse takes to decay back to zero, in seconds. */
-const BEAT_PULSE_DECAY = 0.3;
-/** Detected transients should feel snappier than the musical beat grid. */
-const ONSET_PULSE_DECAY = 0.16;
+/** Pulses start rising this long before their event and peak exactly on it. */
+const PULSE_ATTACK = 0.06;
+/**
+ * Release time constants, seconds; a pulse falls to half after 1.7 of them.
+ * Transients stay snappier than the grid, and a bar rings through its first
+ * beat or two.
+ */
+const ONSET_RELEASE = 0.05;
+const BEAT_RELEASE = 0.075;
+const BAR_RELEASE = 0.18;
 const BEATS_PER_BAR = 4;
 
 function sampleArray(values: Float32Array, featureRate: number, time: number): number {
@@ -20,42 +26,74 @@ function sampleArray(values: Float32Array, featureRate: number, time: number): n
   return values[index] * (1 - frac) + values[index + 1] * frac;
 }
 
-/**
- * The "beat" feature is a pulse that jumps to 1 on each grid beat and decays
- * exponentially. Derived purely from (time, grid), so it is deterministic.
- */
-function beatPulse(grid: BeatGrid | null, time: number, beatsPerPulse = 1): number {
-  if (!grid || grid.bpm <= 0) return 0;
-  const period = (60 / grid.bpm) * beatsPerPulse;
-  const sinceFirst = time - grid.offset;
-  if (sinceFirst < 0) return 0;
-  const sinceBeat = sinceFirst % period;
-  return Math.exp((-sinceBeat / BEAT_PULSE_DECAY) * 4);
+/** S-curve from 0 to 1 over the attack that ends on the event. */
+function attack(timeUntil: number): number {
+  if (timeUntil >= PULSE_ATTACK) return 0;
+  const t = 1 - timeUntil / PULSE_ATTACK;
+  return t * t * (3 - 2 * t);
 }
 
-function previousOnset(onsets: number[], time: number): number | null {
+/** Falls from 1 with a flat top, so the peak spans a frame at 30 FPS. */
+function release(timeSince: number, timeConstant: number): number {
+  const t = timeSince / timeConstant;
+  return (1 + t) * Math.exp(-t);
+}
+
+/**
+ * Level between two events: what is left of the last pulse plus the attack of
+ * the next, combined as 1 - (1 - a)(1 - b). That never exceeds 1 and equals 1
+ * at both events, so overlapping pulses always join without a jump.
+ */
+function pulse(timeSince: number, timeUntil: number, timeConstant: number): number {
+  const falling = release(timeSince, timeConstant);
+  return falling + (1 - falling) * attack(timeUntil);
+}
+
+/**
+ * Pulse on every grid beat, or on every bar's first beat. Derived purely from
+ * (time, grid), so it is deterministic.
+ *
+ * An offset within the first bar only says where the bar starts, so the beats
+ * before it pulse too. A later offset marks where the beat comes in.
+ */
+function gridPulse(
+  grid: BeatGrid | null,
+  time: number,
+  beatsPerPulse: number,
+  releaseTime: number,
+): number {
+  if (!grid || grid.bpm <= 0) return 0;
+  const beat = 60 / grid.bpm;
+  const period = beat * beatsPerPulse;
+  const position = (time - grid.offset) / period;
+  const index = Math.floor(position);
+  const pickupBeats = grid.offset < beat * BEATS_PER_BAR ? Math.floor(grid.offset / beat) : 0;
+  const firstIndex = -Math.floor(pickupBeats / beatsPerPulse);
+  if (index < firstIndex - 1) return 0;
+  const timeUntil = (index + 1 - position) * period;
+  if (index < firstIndex) return attack(timeUntil);
+  return pulse((position - index) * period, timeUntil, releaseTime);
+}
+
+/** Number of onsets at or before `time` (binary search in sorted onsets). */
+function countOnsetsUntil(onsets: number[], time: number): number {
   let low = 0;
-  let high = onsets.length - 1;
-  let match: number | null = null;
-  while (low <= high) {
-    const mid = Math.floor((low + high) / 2);
-    const onset = onsets[mid];
-    if (onset <= time) {
-      match = onset;
-      low = mid + 1;
-    } else {
-      high = mid - 1;
-    }
+  let high = onsets.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (onsets[mid] <= time) low = mid + 1;
+    else high = mid;
   }
-  return match;
+  return low;
 }
 
 function onsetPulse(analysis: AudioAnalysis | null, time: number): number {
   if (!analysis || time < 0) return 0;
-  const onset = previousOnset(analysis.onsets, time);
-  if (onset === null) return 0;
-  const sinceOnset = time - onset;
-  return Math.exp((-sinceOnset / ONSET_PULSE_DECAY) * 4);
+  const { onsets } = analysis;
+  const next = countOnsetsUntil(onsets, time);
+  const timeSince = next > 0 ? time - onsets[next - 1] : Infinity;
+  const timeUntil = next < onsets.length ? onsets[next] - time : Infinity;
+  return timeSince === Infinity ? attack(timeUntil) : pulse(timeSince, timeUntil, ONSET_RELEASE);
 }
 
 const samplerCache = new WeakMap<object, { bpm?: number; offset?: number; sampler: FeatureSampler }>();
@@ -95,13 +133,13 @@ function buildFeatureSampler(
       case "high":
         return analysis ? sampleArray(analysis.high, analysis.featureRate, time) : 0;
       case "beat":
-        return beatPulse(beatGrid, time);
+        return gridPulse(beatGrid, time, 1, BEAT_RELEASE);
       case "onset":
         return onsetPulse(analysis, time);
       case "bar":
-        return beatPulse(beatGrid, time, BEATS_PER_BAR);
+        return gridPulse(beatGrid, time, BEATS_PER_BAR, BAR_RELEASE);
       case "section":
-        return analysis ? sampleArray(analysis.rms, analysis.featureRate, time) : 0;
+        return analysis ? sampleArray(analysis.section, analysis.featureRate, time) : 0;
       default: {
         const exhaustive: never = source;
         throw new Error(`Unhandled modulation source: ${String(exhaustive)}`);

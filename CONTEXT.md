@@ -52,19 +52,27 @@ The vocabulary of this codebase. Use these terms; don't invent parallel ones.
   fall. Seeded by analysis, edited in the inspector. The correction mechanism
   for imperfect detection.
 - **Analysis** — derived data computed offline from the primary audio in a
-  worker: waveform peaks, RMS, bass/mid/high band energies, onsets, tempo
-  estimate (`src/audio/analyze.ts`). Never persisted; recomputed on load.
+  worker: waveform peaks, RMS, bass/mid/high band energies, section energy,
+  onsets, tempo and first-downbeat estimate (`src/audio/analyze.ts`). Curves
+  are 0..1 relative to the song's own loud passages (about 0.86), and frame
+  `i` describes the sound at exactly `i / featureRate` seconds. Never
+  persisted; recomputed on load.
 - **Spectral profile** — renderer-only analysis data: 64 log-spaced frequency
   bins per analysis frame, normalized to 0..1 and sampled deterministically at
   timeline time. Used by spectral Presets for dense geometry; not a generic
   inspector Modulation source.
 - **Feature sampler** — deterministic function `(source, time) → 0..1`
   bridging analysis/beat grid to the renderer (`src/audio/features.ts`).
-  Sources: `rms`, `bass`, `mid`, `high`, `beat` (a decaying pulse derived
-  from the user-correctable beat grid), `onset` (a decaying pulse derived
-  from detected transient times in analysis).
+  Continuous sources: `rms`, `bass`, `mid`, `high`, and `section` (slow
+  energy of the current song part: low in verses, rising through builds, high
+  in drops). Pulse sources: `beat` and `bar` (every beat, and every 4th beat
+  counted from the offset, of the user-correctable beat grid) and `onset`
+  (detected transient times). A pulse rises just before its event, peaks on
+  it, and falls off softly; overlapping pulses join without a jump.
 - **Modulation** — a mapping on a visual clip: feature source → preset
-  parameter, with amount and smoothing. Final value = keyframed base +
+  parameter, with amount and smoothing. Smoothing is a stateless weighted
+  average over a window of up to 1 second, a third of it ahead of the current
+  time so motion stays on the music. Final value = keyframed base +
   modulation, clamped to the parameter range (`src/model/evaluate.ts`).
 - **Preset** — a parameterized procedural visual instrument with its own
   renderer/control surface, described by `ParamDescriptor`s so the inspector

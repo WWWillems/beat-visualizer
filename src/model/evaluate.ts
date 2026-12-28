@@ -44,20 +44,61 @@ export function evaluateKeyframes(keyframes: Keyframe[], time: number, fallback:
   return last.value;
 }
 
+/** Averaging window in seconds at smoothing = 1; scales with smoothing. */
+const MAX_SMOOTHING_WINDOW = 1;
+/** Part of the window ahead of the current time, see `smoothFeature`. */
+const LOOKAHEAD = 1 / 3;
+/** Close enough together that a pulse's attack can't show as separate steps. */
+const MAX_TAP_SPACING = 0.02;
+const MIN_TAPS = 5;
+
+/** Normalized Hann weights per tap count; tap counts are few and small. */
+const tapWeights = new Map<number, Float64Array>();
+
+function hannWeights(taps: number): Float64Array {
+  const cached = tapWeights.get(taps);
+  if (cached) return cached;
+  // Hann samples at bin centres sum to exactly taps / 2.
+  const weights = Float64Array.from(
+    { length: taps },
+    (_, i) => (1 - Math.cos((2 * Math.PI * (i + 0.5)) / taps)) / taps,
+  );
+  tapWeights.set(taps, weights);
+  return weights;
+}
+
+/**
+ * Weighted average of a feature around `time`: stateless, so any time can be
+ * evaluated in any order. The bell-shaped (Hann) window fades every sample in
+ * and out, so nothing enters or leaves the average abruptly.
+ *
+ * Analysis is offline, so a third of the window can lie in the future. That
+ * keeps smoothed motion within a few frames of the music; a window entirely
+ * in the past would lag by half its length.
+ */
+function smoothFeature(
+  features: FeatureSampler,
+  source: ModulationSource,
+  time: number,
+  smoothing: number,
+): number {
+  const window = Math.min(1, smoothing) * MAX_SMOOTHING_WINDOW;
+  const weights = hannWeights(Math.max(MIN_TAPS, Math.ceil(window / MAX_TAP_SPACING)));
+  const spacing = window / weights.length;
+  const newest = time + window * LOOKAHEAD - spacing / 2;
+  let sum = 0;
+  for (let i = 0; i < weights.length; i++) sum += weights[i] * features(source, newest - i * spacing);
+  return sum;
+}
+
 function evaluateModulation(
   modulation: Modulation,
   timelineTime: number,
   features: FeatureSampler,
 ): number {
-  // Exponential smoothing approximated by averaging a few recent samples at
-  // fixed offsets, keeping evaluation pure/deterministic for any t.
-  const raw = features(modulation.source, timelineTime);
-  if (modulation.smoothing <= 0) return raw * modulation.amount;
-  const window = modulation.smoothing * 0.25;
-  const s1 = features(modulation.source, timelineTime - window);
-  const s2 = features(modulation.source, timelineTime - window * 2);
-  const smoothed = raw * 0.5 + s1 * 0.3 + s2 * 0.2;
-  return smoothed * modulation.amount;
+  const { source, smoothing, amount } = modulation;
+  if (smoothing <= 0) return features(source, timelineTime) * amount;
+  return smoothFeature(features, source, timelineTime, smoothing) * amount;
 }
 
 export interface ParamRange {

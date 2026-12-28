@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluateKeyframes, evaluateParam, ZERO_FEATURES } from "@/model/evaluate";
+import type { FeatureSampler } from "@/model/evaluate";
 import type { Keyframe, VisualClip } from "@/model/types";
 
 function clip(overrides: Partial<VisualClip> = {}): VisualClip {
@@ -80,5 +81,54 @@ describe("evaluateParam", () => {
     // Timeline time 12 = clip-local time 2 (clip starts at 10).
     const value = evaluateParam(keyframed, "burst", 12, range, 0, ZERO_FEATURES);
     expect(value).toBeCloseTo(0.5);
+  });
+});
+
+describe("modulation smoothing", () => {
+  const range = { min: 0, max: 1 };
+  const at = (features: FeatureSampler, smoothing: number, time: number) =>
+    evaluateParam(
+      clip({
+        params: { burst: 0 },
+        modulations: [{ id: "m1", param: "burst", source: "rms", amount: 1, smoothing }],
+      }),
+      "burst",
+      time,
+      range,
+      0,
+      features,
+    );
+  /** Pulse at t = 12 with the attack and release of the real onset pulse. */
+  const pulse: FeatureSampler = (_, time) => {
+    const rise = Math.max(0, 1 - (12 - time) / 0.06);
+    const fall = (time - 12) / 0.05;
+    return time < 12 ? rise * rise * (3 - 2 * rise) : (1 + fall) * Math.exp(-fall);
+  };
+
+  it.each([0.01, 0.05, 0.3, 1])("keeps a constant feature unchanged at smoothing %d", (smoothing) => {
+    expect(at(() => 0.6, smoothing, 12)).toBeCloseTo(0.6);
+  });
+
+  it.each([0.05, 0.16, 0.3, 0.6, 1])("turns a pulse into one smooth hump at smoothing %d", (smoothing) => {
+    const values = Array.from({ length: 2000 }, (_, i) => at(pulse, smoothing, 11 + i * 0.001));
+    const peak = values.indexOf(Math.max(...values));
+    const wrongWay = values.map((value, i) => {
+      const change = i === 0 ? 0 : value - values[i - 1];
+      return i <= peak ? -change : change;
+    });
+    expect(Math.max(...wrongWay)).toBeLessThan(1e-4);
+  });
+
+  it("keeps the peak of a smoothed pulse close to the beat", () => {
+    const values = Array.from({ length: 1000 }, (_, i) => at(pulse, 0.3, 11.5 + i * 0.001));
+    const peakTime = 11.5 + values.indexOf(Math.max(...values)) * 0.001;
+    expect(Math.abs(peakTime - 12)).toBeLessThan(0.1);
+  });
+
+  it("does not depend on evaluation order", () => {
+    const times = [11.9, 12, 12.1, 12.2];
+    const forward = times.map((time) => at(pulse, 0.3, time));
+    const backward = [...times].reverse().map((time) => at(pulse, 0.3, time));
+    expect(backward.reverse()).toEqual(forward);
   });
 });
