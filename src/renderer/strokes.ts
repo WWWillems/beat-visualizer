@@ -6,6 +6,15 @@ import { PhaseIntegrator } from "@/renderer/phase";
 import { paramDescriptor } from "@/renderer/presets";
 import { DEPTH_FADE_GLSL, configureDepthCamera, flowFamilyGates } from "@/renderer/renderDynamics";
 import { createRng } from "@/renderer/rng";
+import {
+  createLineGeometry,
+  createLineUniforms,
+  LINE_FRAGMENT_GLSL,
+  LINE_VERTEX_GLSL,
+  type LineUniforms,
+  resizeLineUniforms,
+  setSegmentAttributes,
+} from "@/renderer/thickLines";
 
 const SEGMENTS_PER_STROKE = 24;
 
@@ -20,19 +29,19 @@ uniform float uDepth;
 uniform float uBass;
 
 attribute vec4 aSeed; // x: angle, y: radius, z: phase, w: dir
-attribute float aT;   // 0..1 along the stroke
+attribute vec2 aSpan; // start and end of the segment, 0..1 along the stroke
 
 varying float vAlpha;
 varying float vDepth;
 
 ${DEPTH_FADE_GLSL}
+${LINE_VERTEX_GLSL}
 
-void main() {
+vec4 placePoint(float t, out float alpha, out float depth) {
   float a0 = aSeed.x * 6.28318530718;
   float r0 = uSpread * (0.1 + aSeed.y * 0.9);
   float phase = aSeed.z * 6.28318530718;
   float dir = aSeed.w < 0.5 ? -1.0 : 1.0;
-  float t = aT;
 
   float ang = a0 + t * uCurl * dir * 2.0 + sin(uPhase + phase) * uWobble * 0.6;
   float rad = r0 + t * uLength * (1.0 + uBass * 0.4);
@@ -42,10 +51,20 @@ void main() {
   vec3 pos = vec3(xy, (aSeed.y - 0.5) * uDepth * 0.6);
 
   vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
-  gl_Position = projectionMatrix * mvPosition;
   // Bright at the root, fading toward the tip for a brush/fiber falloff.
-  vAlpha = (0.25 + 0.75 * (1.0 - t)) * (0.45 + aSeed.z * 0.55);
-  vDepth = depthFade(pos.z, uDepth);
+  alpha = (0.25 + 0.75 * (1.0 - t)) * (0.45 + aSeed.z * 0.55);
+  depth = depthFade(pos.z, uDepth);
+  return projectionMatrix * mvPosition;
+}
+
+void main() {
+  vec2 alpha;
+  vec2 depth;
+  vec4 start = placePoint(aSpan.x, alpha.x, depth.x);
+  vec4 end = placePoint(aSpan.y, alpha.y, depth.y);
+  gl_Position = widenLine(start, end);
+  vAlpha = mix(alpha.x, alpha.y, aCorner.x);
+  vDepth = mix(depth.x, depth.y, aCorner.x);
 }
 `;
 
@@ -55,8 +74,10 @@ uniform float uEnergy;
 varying float vAlpha;
 varying float vDepth;
 
+${LINE_FRAGMENT_GLSL}
+
 void main() {
-  gl_FragColor = vec4(vec3(1.0), vAlpha * vDepth * uBrightness * uBrightness * uEnergy);
+  gl_FragColor = vec4(vec3(1.0), vAlpha * vDepth * uBrightness * uBrightness * uEnergy * lineCoverage());
 }
 `;
 
@@ -76,7 +97,8 @@ export class StrokesInstance {
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly material: THREE.ShaderMaterial;
-  private lines: THREE.LineSegments | null = null;
+  private readonly lineUniforms: LineUniforms;
+  private lines: THREE.Mesh | null = null;
   private currentCount = 0;
   private readonly seed: number;
 
@@ -91,10 +113,12 @@ export class StrokesInstance {
     this.camera = new THREE.PerspectiveCamera(60, width / height, 0.01, 50);
     this.camera.position.set(0, 0, 2.2);
 
+    this.lineUniforms = createLineUniforms(width, height);
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,
       uniforms: {
+        ...this.lineUniforms,
         uTime: { value: 0 },
         uLength: { value: 0.7 },
         uCurl: { value: 1.2 },
@@ -109,6 +133,7 @@ export class StrokesInstance {
       transparent: true,
       depthWrite: false,
       depthTest: false,
+      side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
 
@@ -153,6 +178,7 @@ export class StrokesInstance {
     configureDepthCamera(this.camera, width / height, 0, 0.45, 0);
     this.targetA.setSize(width, height);
     this.targetB.setSize(width, height);
+    resizeLineUniforms(this.lineUniforms, width, height);
   }
 
   get texture(): THREE.Texture {
@@ -165,11 +191,8 @@ export class StrokesInstance {
       this.lines.geometry.dispose();
     }
     const strokes = Math.max(1, Math.round(count));
-    const vertsPerStroke = SEGMENTS_PER_STROKE * 2;
-    const total = strokes * vertsPerStroke;
-    const positions = new Float32Array(total * 3);
-    const seeds = new Float32Array(total * 4);
-    const ts = new Float32Array(total);
+    const total = strokes * SEGMENTS_PER_STROKE;
+    const segments = new Float32Array(total * 6);
     const rng = createRng(this.seed);
     let v = 0;
     for (let s = 0; s < strokes; s++) {
@@ -178,24 +201,16 @@ export class StrokesInstance {
       const phase = rng();
       const dir = rng();
       for (let seg = 0; seg < SEGMENTS_PER_STROKE; seg++) {
-        const t0 = seg / SEGMENTS_PER_STROKE;
-        const t1 = (seg + 1) / SEGMENTS_PER_STROKE;
-        for (const t of [t0, t1]) {
-          seeds[v * 4] = a;
-          seeds[v * 4 + 1] = r;
-          seeds[v * 4 + 2] = phase;
-          seeds[v * 4 + 3] = dir;
-          ts[v] = t;
-          v++;
-        }
+        const from = seg / SEGMENTS_PER_STROKE;
+        const to = (seg + 1) / SEGMENTS_PER_STROKE;
+        segments.set([a, r, phase, dir, from, to], v * 6);
+        v++;
       }
     }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 4));
-    geometry.setAttribute("aT", new THREE.BufferAttribute(ts, 1));
+    const geometry = createLineGeometry(total);
+    setSegmentAttributes(geometry, segments, { aSeed: 4, aSpan: 2 });
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 10);
-    this.lines = new THREE.LineSegments(geometry, this.material);
+    this.lines = new THREE.Mesh(geometry, this.material);
     this.lines.frustumCulled = false;
     this.scene.add(this.lines);
     this.currentCount = strokes;

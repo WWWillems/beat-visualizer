@@ -6,6 +6,15 @@ import { PhaseIntegrator } from "@/renderer/phase";
 import { paramDescriptor } from "@/renderer/presets";
 import { DEPTH_FADE_GLSL, configureDepthCamera, radialFamilyGates } from "@/renderer/renderDynamics";
 import { createRng } from "@/renderer/rng";
+import {
+  createLineGeometry,
+  createLineUniforms,
+  LINE_FRAGMENT_GLSL,
+  LINE_VERTEX_GLSL,
+  type LineUniforms,
+  resizeLineUniforms,
+  setSegmentAttributes,
+} from "@/renderer/thickLines";
 
 const VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
@@ -15,10 +24,14 @@ uniform float uPhase;
 uniform float uDepth;
 uniform float uBass;
 
+attribute vec3 aStart;
+attribute vec3 aEnd;
+
 varying float vAlpha;
 varying float vDepth;
 
 ${DEPTH_FADE_GLSL}
+${LINE_VERTEX_GLSL}
 
 float hash13(vec3 p) {
   p = fract(p * 0.1031);
@@ -26,8 +39,7 @@ float hash13(vec3 p) {
   return fract((p.x + p.y) * p.z);
 }
 
-void main() {
-  vec3 base = position;
+vec4 placeNode(vec3 base, out float alpha, out float depth) {
   float layer = base.z * 0.5 + 0.5;
 
   // Progressive per-layer rotation turns the cube grid into a coil/spring.
@@ -47,9 +59,19 @@ void main() {
   pos.z *= 1.0 + uDepth * 0.35;
 
   vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
-  gl_Position = projectionMatrix * mvPosition;
-  vAlpha = 0.4 + 0.6 * h;
-  vDepth = depthFade(pos.z, uDepth);
+  alpha = 0.4 + 0.6 * h;
+  depth = depthFade(pos.z, uDepth);
+  return projectionMatrix * mvPosition;
+}
+
+void main() {
+  vec2 alpha;
+  vec2 depth;
+  vec4 start = placeNode(aStart, alpha.x, depth.x);
+  vec4 end = placeNode(aEnd, alpha.y, depth.y);
+  gl_Position = widenLine(start, end);
+  vAlpha = mix(alpha.x, alpha.y, aCorner.x);
+  vDepth = mix(depth.x, depth.y, aCorner.x);
 }
 `;
 
@@ -59,8 +81,10 @@ uniform float uEnergy;
 varying float vAlpha;
 varying float vDepth;
 
+${LINE_FRAGMENT_GLSL}
+
 void main() {
-  gl_FragColor = vec4(vec3(1.0), vAlpha * vDepth * uBrightness * uBrightness * uEnergy);
+  gl_FragColor = vec4(vec3(1.0), vAlpha * vDepth * uBrightness * uBrightness * uEnergy * lineCoverage());
 }
 `;
 
@@ -121,7 +145,8 @@ export class LatticeInstance {
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly material: THREE.ShaderMaterial;
-  private lines: THREE.LineSegments | null = null;
+  private readonly lineUniforms: LineUniforms;
+  private lines: THREE.Mesh | null = null;
   private currentCells = 0;
   private readonly seed: number;
 
@@ -136,10 +161,12 @@ export class LatticeInstance {
     this.camera = new THREE.PerspectiveCamera(60, width / height, 0.01, 50);
     this.camera.position.set(0, 0, 2.2);
 
+    this.lineUniforms = createLineUniforms(width, height);
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERTEX_SHADER,
       fragmentShader: FRAGMENT_SHADER,
       uniforms: {
+        ...this.lineUniforms,
         uTime: { value: 0 },
         uTwist: { value: 0 },
         uDisplace: { value: 0.25 },
@@ -152,6 +179,7 @@ export class LatticeInstance {
       transparent: true,
       depthWrite: false,
       depthTest: false,
+      side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
 
@@ -196,6 +224,7 @@ export class LatticeInstance {
     configureDepthCamera(this.camera, width / height, 0, 0.5, 0);
     this.targetA.setSize(width, height);
     this.targetB.setSize(width, height);
+    resizeLineUniforms(this.lineUniforms, width, height);
   }
 
   get texture(): THREE.Texture {
@@ -208,10 +237,10 @@ export class LatticeInstance {
       this.lines.geometry.dispose();
     }
     const positions = buildLatticePositions(cells, this.seed);
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const geometry = createLineGeometry(positions.length / 6);
+    setSegmentAttributes(geometry, positions, { aStart: 3, aEnd: 3 });
     geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 10);
-    this.lines = new THREE.LineSegments(geometry, this.material);
+    this.lines = new THREE.Mesh(geometry, this.material);
     this.lines.frustumCulled = false;
     this.scene.add(this.lines);
     this.currentCells = Math.max(2, Math.round(cells));
