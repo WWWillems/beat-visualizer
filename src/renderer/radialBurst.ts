@@ -35,17 +35,35 @@ export interface Pulse {
 }
 
 const PULSE_STEP = 1 / 60;
+/** How far a peak must stand above the dip before it to count as a hit. */
 const PULSE_RISE = 0.18;
-const PULSE_BISECTIONS = 9;
+/** Longer than any pulse's attack, so a search never starts halfway up one. */
+const PULSE_LEAD = 0.1;
+const PEAK_SEARCH_STEPS = 16;
 const IDLE_PERIOD = 0.5;
 const IDLE_AFTER = 1;
 
+/** Time of the maximum in [low, high], which must hold a single peak. */
+function peakTime(
+  features: FeatureSampler,
+  source: ModulationSource,
+  low: number,
+  high: number,
+): number {
+  for (let i = 0; i < PEAK_SEARCH_STEPS; i++) {
+    const third = (high - low) / 3;
+    if (features(source, low + third) < features(source, high - third)) low += third;
+    else high -= third;
+  }
+  return (low + high) / 2;
+}
+
 /**
- * Finds the hits of a pulse feature ("beat", "onset") in (from, to] by looking
- * for sudden rises on a fixed absolute time grid. Because each hit's time is
- * recovered from the audio, a wave's age is `t - hit.time`: travelling waves
- * need no state between frames (ADR 0008). A hit less than `minGap` after
- * another rise is dropped.
+ * Finds the hits of a pulse feature ("beat", "onset") in (from, to]. Pulses
+ * peak exactly on their event, so each hit is a local maximum, searched on a
+ * fixed absolute time grid. Because its time is recovered from the audio, a
+ * wave's age is `t - hit.time`: travelling waves need no state between frames
+ * (ADR 0008). A hit less than `minGap` after another is dropped.
  */
 export function findPulses(
   features: FeatureSampler,
@@ -55,27 +73,25 @@ export function findPulses(
   minGap: number,
 ): Pulse[] {
   const pulses: Pulse[] = [];
-  const first = Math.floor((from - minGap) / PULSE_STEP);
-  const last = Math.ceil(to / PULSE_STEP);
-  let previousRise = -Infinity;
+  const first = Math.floor((from - minGap - PULSE_LEAD) / PULSE_STEP);
+  const last = Math.ceil(to / PULSE_STEP) + 1;
+  let previousPeak = -Infinity;
   let before = features(source, first * PULSE_STEP);
-  for (let k = first + 1; k <= last; k++) {
-    const after = features(source, k * PULSE_STEP);
-    if (after - before > PULSE_RISE) {
-      const threshold = (before + after) / 2;
-      let low = (k - 1) * PULSE_STEP;
-      let high = k * PULSE_STEP;
-      for (let i = 0; i < PULSE_BISECTIONS; i++) {
-        const middle = (low + high) / 2;
-        if (features(source, middle) > threshold) high = middle;
-        else low = middle;
+  let current = features(source, (first + 1) * PULSE_STEP);
+  let dip = before;
+  for (let k = first + 1; k < last; k++) {
+    const after = features(source, (k + 1) * PULSE_STEP);
+    dip = Math.min(dip, current);
+    if (current >= before && current > after && current - dip > PULSE_RISE) {
+      const time = peakTime(features, source, (k - 1) * PULSE_STEP, (k + 1) * PULSE_STEP);
+      if (time - previousPeak >= minGap && time > from && time <= to) {
+        pulses.push({ time, strength: clamp01(features(source, time)) });
       }
-      if (high - previousRise >= minGap && high > from && high <= to) {
-        pulses.push({ time: high, strength: clamp01(features(source, high)) });
-      }
-      previousRise = high;
+      previousPeak = time;
+      dip = current;
     }
-    before = after;
+    before = current;
+    current = after;
   }
   return pulses;
 }
