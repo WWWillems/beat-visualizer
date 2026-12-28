@@ -63,4 +63,21 @@ describe("migrateProject", () => {
       expect(migratedClip.lookId).toBeUndefined();
     }
   });
+
+  it("migrates version 4 clips to the shape their look now needs", () => {
+    const migrateClip = (lookId: string, params: Record<string, number>) => {
+      const legacy = createEmptyProject("Legacy");
+      legacy.schemaVersion = 4;
+      const track = legacy.tracks.find((t) => t.type === "visual");
+      if (track?.type !== "visual") throw new Error("missing visual track");
+      track.clips.push({ ...createVisualClip(0, 4), lookId, params });
+      const migrated = migrateProject(legacy).tracks.find((t) => t.type === "visual");
+      return migrated?.type === "visual" ? migrated.clips[0].params : undefined;
+    };
+
+    expect(migrateClip("radial-spoked-tunnel", { trail: 0.9 })).toEqual({ form: 2, trail: 0 });
+    expect(migrateClip("radial-spoked-tunnel", { trail: 0.5 })).toEqual({ form: 2, trail: 0.5 });
+    expect(migrateClip("flow-brush-stroke", { size: 2 })).toEqual({ ribbons: 1, bristle: 1, size: 2 });
+    expect(migrateClip("radial-starburst", { trail: 0.68 })).toEqual({ trail: 0.68 });
+  });
 });
