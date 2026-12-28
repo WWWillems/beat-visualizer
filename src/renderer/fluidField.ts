@@ -64,6 +64,9 @@ void main() {
   // Push the brightest cores past 1.0 so the bloom pass catches them.
   lum += pow(clamp(field, 0.0, 1.0), uContrast * 2.4) * mask * 0.9;
   lum *= uBright * (0.75 + uBass * 0.55);
+  // Compress the hottest areas so loud passages keep detail instead of
+  // merging into flat white.
+  lum /= 1.0 + 0.4 * lum;
   gl_FragColor = vec4(vec3(lum), 1.0);
 }
 `;

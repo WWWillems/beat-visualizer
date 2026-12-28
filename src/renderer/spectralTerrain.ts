@@ -250,7 +250,7 @@ void main() {
   vOffset = aSide * reach;
   vHalfWidth = halfWidth;
   vLevel = levels.y;
-  float distanceFade = pow(max(0.0, 1.0 - along), 1.5);
+  float distanceFade = pow(max(0.0, 1.0 - along), 1.2);
   vLight = uRows[row].y * distanceFade * smoothstep(0.3, 2.6, age);
   vAcross = aColumn / float(LAST_COLUMN) * 2.0 - 1.0;
   vFill = aFill;
@@ -275,7 +275,7 @@ void main() {
   float d = abs(vOffset);
   float coverage = clamp(vHalfWidth + 0.5 - d, 0.0, 1.0) * min(1.0, vHalfWidth * 2.0);
   float edge = 1.0 - smoothstep(0.5, 0.97, abs(vAcross));
-  float light = 0.16 + 0.5 * smoothstep(0.0, 0.28, vLevel) + 0.86 * smoothstep(0.24, 0.8, vLevel);
+  float light = 0.42 + 0.5 * smoothstep(0.0, 0.22, vLevel) + 0.62 * smoothstep(0.24, 0.8, vLevel);
   gl_FragColor = vec4(vec3(light * vLight * edge * coverage), 0.0);
 }
 `;
